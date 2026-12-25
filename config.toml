@@ -1,0 +1,16 @@
+# Committed settings. Secrets and connection strings live in .env.
+
+[data]
+# The fixed "today". Every relative date ("last month", "recent") is measured from here, never now().
+today = 2026-06-30
+# First order date: 24 full months up to and including "today".
+start = 2024-07-01
+seed = 20260630
+customers = 2000
+vendors = 100
+products = 800
+orders = 20000
+purchase_orders = 3000
+
+[database]
+statement_timeout_ms = 5000

@@ -1,0 +1,218 @@
+# Project: Text-to-SQL assistant with a clarification engine
+
+Build a web app where a user asks a question in plain English about an e-commerce business. The app converts it to PostgreSQL, runs it, and answers in English. When the question is ambiguous, it asks a short clarifying question instead of guessing. Then benchmark the system with and without the clarification engine.
+
+The clarification engine and the benchmark are the point of this project. Prioritise them over UI polish and extra features.
+
+## How to work
+
+- Work through the phases listed at the end, one at a time. Do not start work from a later phase early.
+- At the end of every phase: run its checks, then show me what was built, the check results, how I can try it myself, and a suggested commit message. Then ask "Continue to Phase N?" and wait. I will usually just reply "continue", which means: go ahead, and use sensible defaults for anything still open. State those defaults.
+- Finish all 7 phases. The result must be a complete project that works end to end, with no placeholders, TODOs or stubbed features. If something in a phase is broken, fix it before asking to continue.
+- I make all git commits myself. Never run `git commit`, `git push` or any other command that changes git history or branches. Read-only commands such as `git status` and `git diff` are fine. Create a `.gitignore` in Phase 1.
+- Before Phase 1, write a short `CLAUDE.md` with the stack, commands, folder layout and the rules in this prompt.
+- Never invent a benchmark number. Until the benchmark has really run, the README says "not run yet".
+- If a requirement here turns out to be a bad idea, tell me why before changing it.
+
+## Environment and stack
+
+- Windows 11 with WSL2, 12 GB RAM, no GPU. Docker is allowed, but only for PostgreSQL. Do not use local LLMs, local embedding models or a vector database.
+- Backend: Python, FastAPI, psycopg 3, sqlglot, pydantic, pytest.
+- Database: PostgreSQL in Docker Compose with a named volume and a 1 GB memory limit, with the `pg_trgm` extension. Read the connection strings from `.env` so I can switch to a hosted Postgres.
+- LLM: Gemini API free tier, using the official `google-genai` SDK with structured JSON output.
+- Frontend: React with Vite, plain JavaScript and plain CSS. No TypeScript, no UI library.
+- Provide `.env.example`, and keep `.env` in `.gitignore`. The API key stays on the backend.
+
+### Models and free-tier constraints
+
+The Gemini models all use the same API key and the same SDK:
+
+| Use | Model | Default RPM | Default input TPM | Default RPD |
+|---|---|---|---|---|
+| Live app and main benchmark | `gemini-3.5-flash-lite` | 15 | 250,000 | 500 |
+| Optional after Phase 7: second benchmark run | `gemma-4-31b-it` | 30 | 16,000 | 14,400 |
+| Optional, short live demos only | `gemini-3.8-flash` | 5 | 250,000 | 20 |
+
+- Keep model names and limits in a config file. The defaults are third-party figures, and I will correct them to what AI Studio shows for my project.
+- At startup, check that the configured models exist for my key and show a clear error if one does not.
+- In Phase 3, send Flash-Lite 5 real prompts and report its error rate, latency and valid-JSON rate. Do the same for Gemma before using it. Gemma has reported problems on this API: 503 errors, raw thinking text in replies, and possibly no structured-output support. If a model does not support structured output, ask for JSON in the prompt. In both cases validate with pydantic and allow one retry on invalid JSON.
+- Put all calls behind one client module with a per-model limiter for RPM, TPM and RPD, retry with backoff on 429 and 5xx, a daily call counter, and a disk cache keyed by model + prompt + parameters.
+- Use one Gemini API key from one Google project. Do not rotate Gemini keys or accounts.
+- Optional fallback for the live app only: if `GROQ_API_KEY` is set in `.env`, switch to Groq's `openai/gpt-oss-120b` when Gemini has fewer than 20 daily calls left or keeps returning 429 or 503. Switch back after the Gemini reset. Show in the UI which model answered. Default Groq limits: 10 RPM, 100 RPD, 8,000 TPM. Without the key, everything must still work.
+- The benchmark never uses the fallback. When it nears the daily limit, it saves, stops cleanly and prints the command to resume.
+- Daily quota is scarce during development. Unit tests always use a mocked LLM, and development runs always use the cache. Print the remaining daily calls after each run. The quota resets at midnight Pacific time, which is 1:30 pm IST in winter.
+- TPM is the tight limit on Gemma, so keep the schema context compact. Target under 5,000 input tokens per call and log the actual size.
+- Never switch models without showing it, and never mix models within one benchmark run.
+- Free-tier prompts may be used by Google to improve its products, so the database must contain synthetic data only.
+
+## Database
+
+Create a synthetic Indian e-commerce marketplace, amounts in INR, generated by a script with a fixed random seed.
+
+Tables: `customers`, `addresses`, `vendors`, `categories` (with parent category), `products`, `vendor_products` (vendor cost price and lead time), `warehouses`, `inventory`, `orders`, `order_items` (vendor, quantity, unit price, discount), `payments`, `shipments`, `returns`, `reviews`, `purchase_orders`, `purchase_order_items`.
+
+Scale: about 2,000 customers, 100 vendors, 800 products and 20,000 orders over 24 months.
+
+The data must contain realistic ambiguity:
+
+- "order" can mean a customer order or a purchase order to a vendor.
+- Orders have an order date, a shipped date and a delivered date.
+- Revenue can be gross, net of discounts, or net of returns.
+- Customers have separate billing and shipping cities. Vendors and warehouses also have cities.
+- Every `order_items` row has a `vendor_id`, because several vendors can supply the same product. The vendor must be one that supplies that product in `vendor_products`. Vendor sales and returns are calculated through it.
+- Each review belongs to an `order_items` row, so both product ratings and vendor ratings can be derived correctly.
+- Some customers share a surname, and some product names are near-duplicates.
+- Include cancelled orders, failed payments, partial returns, NULLs, and customers with no orders.
+- Different interpretations must usually give different answers. Write a test that checks this for the main cases above.
+
+Store a fixed "today" date in config. Use it for "last month", "recent" and similar phrases, never `now()`, so results are reproducible.
+
+Add a comment to every table and column. Build the schema context sent to the LLM from these comments.
+
+## SQL safety
+
+The LLM's SQL is untrusted. Enforce all of this in code, not in the prompt:
+
+- Run it with a separate PostgreSQL role that has SELECT only on the business schema, in a read-only transaction with a `statement_timeout`.
+- Parse it with sqlglot. Accept exactly one SELECT statement (CTEs allowed), only known tables and columns, and only allow-listed functions. Reject `now()`, `CURRENT_DATE` and similar, because the fixed date must be used.
+- Bind PostgreSQL and the API to localhost only.
+- Cap the rows returned to the UI and say so when the cap applies.
+- On a validation or execution error, allow one repair attempt with the error message, then fail with a clear explanation.
+- Test it with writes, stacked queries, `pg_sleep`, `pg_read_file`, system catalogs, writes inside a CTE, and prompt injection both in the question and in database text such as a review. Rows sent to the LLM are data, never instructions.
+
+## Clarification engine
+
+Keep this in its own module, separate from the API layer. The LLM proposes interpretations. Python code decides whether to ask.
+
+**Step 1: deterministic checks (no LLM call)**
+
+- Value linking: use `pg_trgm` to match names, cities, products and vendors in the question. Flag a value that matches several rows or several columns.
+- Business glossary: a YAML file defining terms such as revenue, top, best, active, recent, order and rating. Each term lists its meanings, a default, and a policy: `ask` (the meaning changes the answer materially) or `assume` (use the default and state it). Write this file in Phase 2, before the benchmark questions.
+
+**Step 2: one LLM analysis call**
+
+Send the question, schema context, Step 1 findings, conversation so far and choices already made. Return JSON with:
+
+- `status`: `clear`, `ambiguous` or `unanswerable`
+- `interpretations`: 1 to 4 items, each with a plain-English description, the choices it makes (for example `{"revenue": "net", "date": "order_date"}`), its assumptions, complete SQL, and which output columns are `entity_columns` (such as customer ID) and `value_columns` (such as total spend)
+- `answer_focus`: `entities` if the user wants to know which items ("who are the top customers"), or `values` if they want the numbers ("revenue by month")
+- `glossary_terms`: for every glossary term found in Step 1, `resolved` or `unresolved`. A resolved term must include the exact words in the question or conversation that resolve it, for example "net revenue". Check in Python that those words really appear there.
+- for unanswerable questions, what is missing and the closest question the data can answer
+
+Cover these ambiguity types: metric definition, ranking criterion, time range, which date column, which entity or table, which matching value, grouping level, vague threshold ("big orders"), and unclear reference in a follow-up ("what about them?").
+
+**Step 3: execute and compare**
+
+Validate and run every interpretation's SQL, in parallel where possible, then compare the results:
+
+- `entities` focus: compare the entity columns only, including order if the question asks for a ranking. Ignore differences in the value columns and in the number of columns.
+- `values` focus: compare entity columns and value columns, with a small numeric tolerance.
+- Results that are empty, failed, or contain only 0 or NULL values are "no evidence". They never count as agreement.
+- Compare before applying the UI row cap.
+
+Unit-test these cases: same customers with different metrics (agree), same months with different revenue (differ), two zero results (no evidence).
+
+**Step 4: decide, in Python**
+
+- Unanswerable, or a request to modify data: explain why and suggest the closest answerable question. Do not run anything.
+- One interpretation: answer, and list the assumptions.
+- Several interpretations that agree: answer without asking, and mention it.
+- Several interpretations that differ or have no evidence: ask about the one choice that best separates them.
+- Step 1 found a glossary term with the `ask` policy that is marked `unresolved` or missing from `glossary_terms`, and the interpretations do not cover it: ask about it, using the glossary meanings as options. If it is `resolved` with a valid quote, never ask about it.
+
+**Asking rules**
+
+- One question at a time, 2 to 4 options, in business language with no table or column names.
+- Always offer free text and "Just give me your best guess".
+- Clicking an option filters the existing interpretations and reuses SQL that has already run, so it needs no new LLM call unless none is left. Free text triggers a new analysis with the choice added.
+- Never ask about something the user already specified or already answered in this conversation.
+- At most 2 clarification rounds per question. After that, answer with the best guess and state the assumptions.
+- Store conversations and pending clarifications in a separate `app` schema with its own database role, so a page refresh or server restart does not lose them. Give each clarification an ID. If someone clicks an option from an old or already answered clarification, return a clear message and do not run anything.
+- Log every decision with its reason, so I can debug why it asked or did not ask.
+
+## Answering
+
+Return a short English answer based only on the returned rows, plus the SQL, the rows, and the assumptions used. If there are no rows, say that and do not speculate. Use a template for single-value results and an LLM call only when needed.
+
+## Frontend
+
+- Chat view with clarification options shown as buttons, plus a free-text field and "best guess".
+- Each answer shows the text, a results table, a collapsible SQL panel, and the assumptions as small tags.
+- A toggle for the clarification engine on/off, so I can demo the difference on the same question.
+- Some example questions, including ambiguous ones.
+- A benchmark page that reads the saved results file. Show "not run yet" if there is none.
+- Handle loading, error, empty and quota-exhausted states. It must work on a phone width.
+- Optional after Phase 7, only if I ask: charts and a schema browser.
+
+## Benchmark
+
+### Dataset
+
+Create the whole dataset yourself, in this order:
+
+1. Write the glossary.
+2. Use a separate subagent to write the dev and test questions. Give it only the schema, column comments and the question types needed. Do not show it the glossary or the clarification engine design. Ask for natural wording that a real business user would type, including short and messy questions.
+3. Write the gold SQL for every question and meaning.
+4. Use a second subagent to check it. Give it only the question, the intent and the schema, not the gold SQL. It writes its own SQL, then you compare the results. Fix or replace every question where they disagree.
+5. Run all the Phase 2 checks.
+
+At the end, show me the number of questions by type, how many disagreements you found and fixed, and 5 sample questions with their SQL.
+
+JSON files, split into `dev` (15 questions, for tuning) and `test` (60 questions, frozen before the engine is built). The test split contains:
+
+- 25 clear questions
+- 22 ambiguous questions, each with exactly 2 intended meanings. Each meaning has a one-sentence intent description and its own gold SQL.
+- 13 unanswerable questions
+
+Record the difficulty and ambiguity type for each. Mark whether each ambiguity is covered by the glossary, because the engine will do better on those and that could inflate the results.
+
+Run every gold SQL to confirm it works, and check that the meanings of an ambiguous question give different results. Save a review sheet with question, intent, SQL and sample rows, one row per question or meaning. Freeze the test split when I say continue. Do not describe the dataset as human-written or human-reviewed unless I say so. The loader must accept more questions later without code changes. After freezing, do not open the test split while building or tuning the engine, and do not change the prompts or glossary because of it. Use only the dev split.
+
+### Systems compared
+
+- **A. Direct:** no clarification. It must answer or say unanswerable.
+- **B. LLM-only clarifier:** a single prompt decides whether to ask. No deterministic checks or result comparison.
+- **C. Full engine:** everything described above.
+
+Within a run, all three use the same model, schema context, glossary text, temperature 0 and one-repair limit, so the comparison is fair.
+
+### Simulated user
+
+It answers clarifying questions from the intent description only and never sees the gold SQL. Use exactly the same LLM-based simulated user and prompt for B and C. It sees only the option texts, in shuffled order with a fixed seed, and never sees internal IDs, glossary names or which system is asking. If the question is irrelevant to the intent, it replies "I'm not sure".
+
+### Metrics
+
+- Execution accuracy: overall, and separately for clear and ambiguous questions. Score each ambiguous question once per intended meaning. Average those within the question before averaging across questions.
+- Ambiguity detection: precision, recall and F1.
+- Over-asking rate: how often it asks on clear questions.
+- Unanswerable detection: precision and recall.
+- Average clarification turns, LLM calls and latency per question. Exclude cached calls and rate-limit waiting from latency.
+- 95% bootstrap confidence intervals, resampled by question, for the differences A vs C and B vs C.
+- Results split by glossary-covered and not covered.
+
+Compare result sets ignoring row order unless the question asks for an order, with a small numeric tolerance and without depending on column names. The main score accepts extra columns, as long as every gold column is present and the rows match. Also report a strict score that requires the exact columns. Write ranking questions so that ties do not affect the answer. Unit-test this comparison thoroughly.
+
+API failures (429, 503, timeouts) are not wrong answers. Retry them, and if they still fail, leave the question pending for the next resume. Never publish a final score with pending questions. Invalid JSON or failed SQL after the allowed retry does count as wrong.
+
+### Running it
+
+- Do the main run on `gemini-3.5-flash-lite`. The full run of A, B and C must fit within one day's 500 requests, with a target under 400. If the dry run estimates more, stop and tell me.
+- Optional after Phase 7, only if I ask: if Gemma passes the reliability check, repeat the run on `gemma-4-31b-it` and report the two separately. If it did not, skip it and say so in the report.
+- `--model` selects the model and `--systems A,C` selects the systems. `--dry-run` prints the estimated LLM calls, tokens and total time under that model's RPM, TPM and RPD limits.
+- Save after every question so the run can stop at the quota and resume the next day.
+- Save raw outputs, model name, date, current git commit hash and prompt version. Before the test run, check `git status` and ask me to commit if there are uncommitted changes.
+- Generate `results.json` and a Markdown report with tables, 10 example failures, and a limitations section. The limitations must state that A cannot be right for every meaning of an ambiguous question, because it gives one answer, so accuracy on clear questions and the over-asking rate must be read alongside the gain. They must also state that 60 questions give wide confidence intervals.
+
+## Phases
+
+Together these phases produce the complete project, running locally end to end.
+
+1. **Database:** project setup, schema, seed data, read-only role. Check: seed runs twice with identical row counts and checksums, and ambiguity tests pass.
+2. **Benchmark dataset:** glossary, questions, gold SQL, cross-check, result comparison and review sheet, following the five steps in the Dataset section. Check: every gold SQL runs and no cross-check disagreements remain. Show me the summary and 5 samples, and freeze the test split when I say continue.
+3. **Basic text-to-SQL:** Gemini client, SQL safety layer and system A. Check: safety tests pass and A runs on the dev split.
+4. **Clarification engine:** system C and system B. Check: decision logic is unit-tested with a mocked LLM, then run on the dev split. If C is clearly worse than A on clear dev questions, try splitting the analysis call into two calls (find meanings, then write SQL), and tell me the effect on quota. Show me the benchmark dry-run estimate and remaining quota.
+5. **API and frontend:** the FastAPI endpoints and the React app. Check: the full clarification flow works in the browser, from question to clarification to answer. Use cached or mocked responses where possible to save quota.
+6. **Benchmark:** run A, B and C on the test split and generate the report. If the quota runs out, tell me when it resets and resume when I say continue. Check: no pending questions, and the benchmark page shows the real results.
+7. **README and final check:** architecture diagram, setup steps, one command to start everything, design decisions, real results and limitations. Check: follow the README from a clean copy of the project and confirm it works.
+
+Start with `CLAUDE.md` and Phase 1. Ask me only questions that block you.
