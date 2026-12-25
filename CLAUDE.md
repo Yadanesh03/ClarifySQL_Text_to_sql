@@ -6,6 +6,13 @@ come back as an English answer. Ambiguous questions get a short clarifying quest
 
 The full specification is `text-to-sql-Project-Plan.md`. Read the relevant section before each phase.
 
+## Status
+
+- Phase 1 (database) and Phase 2 (benchmark dataset) are done. Next: Phase 3.
+- The test split is frozen. **Do not open `test.json` or `review_test.csv`** before the Phase 6 run, and do not
+  print their contents from scripts or tests.
+- The Gemini key in the user's `.env` is named `Gemini_API`; accept that name as well as `GEMINI_API_KEY`.
+
 ## Rules
 
 - Work one phase at a time, in order. Never start work from a later phase early.
@@ -46,6 +53,11 @@ backend/app/config.py     loads config.toml and .env
 backend/app/db/schema.sql tables, constraints and the comments used as LLM schema context
 backend/app/db/generate.py  deterministic data generator (pure Python, no database)
 backend/app/db/seed.py    rebuilds the `shop` schema, loads data, creates the read-only role
+backend/app/glossary.yaml business terms, their meanings, defaults and ask/assume policy
+backend/benchmark/data/   dev.json, test.json, review sheets (generated CSV), test.sha256 (freeze lock)
+backend/benchmark/dataset.py  question format, loader and freeze lock
+backend/benchmark/compare.py  result-set comparison used for scoring
+backend/benchmark/check_dataset.py  runs every gold query and writes the review sheets
 backend/tests/            pytest; database tests need a seeded database
 ```
 
@@ -61,6 +73,7 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 
 ```
 .venv\Scripts\python -m app.db.seed      rebuild and reseed; prints row counts and checksums
+.venv\Scripts\python -m benchmark.check_dataset dev  check gold SQL and rewrite the review sheet
 .venv\Scripts\python -m pytest -q        run the tests
 ```
 
@@ -71,3 +84,12 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 - `order_items (vendor_id, product_id)` has a foreign key to `vendor_products`, so a line can only
   name a vendor that really supplies the product.
 - Every table and column needs a `COMMENT`; a test enforces it.
+
+## Benchmark dataset
+
+- Questions were written by one subagent that never saw the glossary or engine design. A second one wrote
+  independent SQL from question + intent + schema only, and all results agree with the gold SQL.
+- Gold results hold only the columns the question asks for. Customers are identified by customer ID.
+- `ordered` is true only when the question explicitly asks for a ranking or sort, not merely for "top 5".
+- `glossary_covered` is true when one glossary term lists both meanings, even if its phrases do not match.
+- If the seed data changes, rerun `check_dataset`: gold answers, ties and meaning differences may change.

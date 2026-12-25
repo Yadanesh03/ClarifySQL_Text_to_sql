@@ -2,3 +2,5 @@ psycopg[binary]==3.3.*
 pydantic==2.*
 pydantic-settings==2.*
 pytest==9.*
+PyYAML==6.*
+sqlglot==30.*

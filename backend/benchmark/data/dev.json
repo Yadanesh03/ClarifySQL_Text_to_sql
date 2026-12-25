@@ -1,0 +1,221 @@
+[
+  {
+    "id": "dev-001",
+    "type": "clear",
+    "question": "how many vendors joined us since 1 jan 2024?",
+    "difficulty": "easy",
+    "meanings": [
+      {
+        "intent": "Count all vendors, whatever their current status, whose joining date is between 2024-01-01 and 2026-06-30 inclusive.",
+        "sql": "SELECT count(*) FROM vendors WHERE onboarded_date BETWEEN '2024-01-01' AND '2026-06-30'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-002",
+    "type": "clear",
+    "question": "List all our warehouses with city and capacity",
+    "difficulty": "easy",
+    "meanings": [
+      {
+        "intent": "Return every warehouse's name, city and maximum capacity in units.",
+        "sql": "SELECT name, city, capacity_units FROM warehouses",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-003",
+    "type": "clear",
+    "question": "What's the average star rating for Skin Care products, taking all reviews we've ever received?",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "Return one number: the average rating over every individual review ever given to a product in the Skin Care subcategory, each review weighing the same.",
+        "sql": "SELECT avg(r.rating) FROM reviews r JOIN order_items i USING (order_item_id) JOIN products p USING (product_id) JOIN categories c ON c.category_id = p.category_id WHERE c.name = 'Skin Care'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-004",
+    "type": "clear",
+    "question": "How many different customers placed at least one order in March 2026, not counting cancelled orders?",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "Count distinct customers with at least one non-cancelled order placed between 2026-03-01 and 2026-03-31.",
+        "sql": "SELECT count(DISTINCT o.customer_id) FROM orders o WHERE o.status <> 'cancelled' AND o.order_date BETWEEN '2026-03-01' AND '2026-03-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-005",
+    "type": "clear",
+    "question": "For each warehouse, what percentage of the orders that reached customers between January and June 2026 arrived after the promised date?",
+    "difficulty": "hard",
+    "meanings": [
+      {
+        "intent": "For each warehouse, take the customer shipments it dispatched that were actually delivered between 2026-01-01 and 2026-06-30 and return the percentage whose delivery date is later than the promised delivery date.",
+        "sql": "SELECT w.name, 100.0 * count(*) FILTER (WHERE s.delivered_date > s.expected_delivery_date) / count(*) AS late_percent FROM shipments s JOIN warehouses w USING (warehouse_id) WHERE s.delivered_date BETWEEN '2026-01-01' AND '2026-06-30' GROUP BY w.name",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-006",
+    "type": "clear",
+    "question": "Which 5 subcategories grew the most in units sold, Jan-Jun 2026 vs Jan-Jun 2025? Rank by the increase in units, leave out cancelled orders, ignore returns, and show both periods.",
+    "difficulty": "hard",
+    "meanings": [
+      {
+        "intent": "Return the 5 subcategories with the largest absolute increase in units ordered by customers in non-cancelled orders placed between 2026-01-01 and 2026-06-30 compared with 2025-01-01 to 2025-06-30, with units for both periods and the increase, and without subtracting returned units.",
+        "sql": "SELECT name, units_2025, units_2026 FROM ( SELECT c.name, coalesce(sum(i.quantity) FILTER (WHERE o.order_date BETWEEN '2025-01-01' AND '2025-06-30'), 0) AS units_2025, coalesce(sum(i.quantity) FILTER (WHERE o.order_date BETWEEN '2026-01-01' AND '2026-06-30'), 0) AS units_2026 FROM orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN categories c ON c.category_id = p.category_id WHERE o.status <> 'cancelled' GROUP BY c.name) x ORDER BY units_2026 - units_2025 DESC LIMIT 5",
+        "ordered": true
+      }
+    ]
+  },
+  {
+    "id": "dev-007",
+    "type": "ambiguous",
+    "question": "how many active customers do we have right now?",
+    "difficulty": "easy",
+    "ambiguity_type": "metric_definition",
+    "glossary_covered": true,
+    "meanings": [
+      {
+        "intent": "Count customers whose account status is currently active, whether or not they have ever ordered.",
+        "sql": "SELECT count(*) FROM customers WHERE account_status = 'active'",
+        "ordered": false
+      },
+      {
+        "intent": "Count distinct customers, whatever their account status, who placed at least one non-cancelled order in the last 90 days including today, between 2026-04-02 and 2026-06-30.",
+        "sql": "SELECT count(DISTINCT o.customer_id) FROM orders o WHERE o.status <> 'cancelled' AND o.order_date BETWEEN '2026-04-02' AND '2026-06-30'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-008",
+    "type": "ambiguous",
+    "question": "How much did we spend on stock from vendors in May 2026, leaving out cancelled purchase orders?",
+    "difficulty": "medium",
+    "ambiguity_type": "date_column",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "Total INR cost (units bought times unit cost) of non-cancelled purchase orders that were sent to vendors between 2026-05-01 and 2026-05-31, whether or not the stock has arrived.",
+        "sql": "SELECT sum(pi.quantity * pi.unit_cost) FROM purchase_orders po JOIN purchase_order_items pi USING (purchase_order_id) WHERE po.status <> 'cancelled' AND po.order_date BETWEEN '2026-05-01' AND '2026-05-31'",
+        "ordered": false
+      },
+      {
+        "intent": "Total INR cost (units bought times unit cost) of purchase orders whose stock was received between 2026-05-01 and 2026-05-31, whenever they were sent.",
+        "sql": "SELECT sum(pi.quantity * pi.unit_cost) FROM purchase_orders po JOIN purchase_order_items pi USING (purchase_order_id) WHERE po.status <> 'cancelled' AND po.received_date BETWEEN '2026-05-01' AND '2026-05-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-009",
+    "type": "ambiguous",
+    "question": "sales for Patel in 2025? after discounts, no cancelled orders, dont minus refunds",
+    "difficulty": "medium",
+    "ambiguity_type": "value_match",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "Total sales in INR after discounts, without subtracting refunds, on non-cancelled orders placed between 2025-01-01 and 2025-12-31 by customers whose surname is Patel.",
+        "sql": "SELECT sum(i.quantity * i.unit_price - i.discount_amount) FROM orders o JOIN order_items i USING (order_id) JOIN customers c USING (customer_id) WHERE c.last_name = 'Patel' AND o.status <> 'cancelled' AND o.order_date BETWEEN '2025-01-01' AND '2025-12-31'",
+        "ordered": false
+      },
+      {
+        "intent": "Total sales in INR after discounts, without subtracting refunds, on items supplied by vendors whose business name contains Patel, in non-cancelled orders placed between 2025-01-01 and 2025-12-31.",
+        "sql": "SELECT sum(i.quantity * i.unit_price - i.discount_amount) FROM orders o JOIN order_items i USING (order_id) JOIN vendors v USING (vendor_id) WHERE v.name ILIKE '%Patel%' AND o.status <> 'cancelled' AND o.order_date BETWEEN '2025-01-01' AND '2025-12-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-010",
+    "type": "ambiguous",
+    "question": "Which listed products are running low, all warehouses put together?",
+    "difficulty": "medium",
+    "ambiguity_type": "vague_threshold",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "List products that are still listed and have a stock record, whose units on hand added up over all warehouses are below 50, with the total.",
+        "sql": "SELECT p.name FROM products p JOIN inventory n USING (product_id) WHERE p.is_active GROUP BY p.product_id, p.name HAVING sum(n.quantity_on_hand) < 50",
+        "ordered": false
+      },
+      {
+        "intent": "List products that are still listed and have a stock record, whose units on hand added up over all warehouses are at or below the sum of their reorder levels over all warehouses, with both totals.",
+        "sql": "SELECT p.name FROM products p JOIN inventory n USING (product_id) WHERE p.is_active GROUP BY p.product_id, p.name HAVING sum(n.quantity_on_hand) <= sum(n.reorder_level)",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-011",
+    "type": "ambiguous",
+    "question": "How many orders did Pune customers place in 2025, not counting cancelled ones?",
+    "difficulty": "medium",
+    "ambiguity_type": "entity_or_table",
+    "glossary_covered": true,
+    "meanings": [
+      {
+        "intent": "Count non-cancelled orders placed between 2025-01-01 and 2025-12-31 whose billing address is in Pune.",
+        "sql": "SELECT count(*) FROM orders o JOIN addresses a ON a.address_id = o.billing_address_id WHERE a.city = 'Pune' AND o.status <> 'cancelled' AND o.order_date BETWEEN '2025-01-01' AND '2025-12-31'",
+        "ordered": false
+      },
+      {
+        "intent": "Count non-cancelled orders placed between 2025-01-01 and 2025-12-31 whose delivery address is in Pune.",
+        "sql": "SELECT count(*) FROM orders o JOIN addresses a ON a.address_id = o.shipping_address_id WHERE a.city = 'Pune' AND o.status <> 'cancelled' AND o.order_date BETWEEN '2025-01-01' AND '2025-12-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-012",
+    "type": "ambiguous",
+    "question": "Which category sold the most units in June 2026? Cancelled orders don't count, returns can be ignored.",
+    "difficulty": "medium",
+    "ambiguity_type": "grouping_level",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "Return the one top-level category (such as Electronics or Fashion) with the most units in non-cancelled orders placed between 2026-06-01 and 2026-06-30, with the units, not subtracting returned units.",
+        "sql": "SELECT t.name FROM orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN categories c ON c.category_id = p.category_id JOIN categories t ON t.category_id = c.parent_category_id WHERE o.status <> 'cancelled' AND o.order_date BETWEEN '2026-06-01' AND '2026-06-30' GROUP BY t.name ORDER BY sum(i.quantity) DESC LIMIT 1",
+        "ordered": false
+      },
+      {
+        "intent": "Return the one subcategory (such as Audio or Footwear) with the most units in non-cancelled orders placed between 2026-06-01 and 2026-06-30, with the units, not subtracting returned units.",
+        "sql": "SELECT c.name FROM orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN categories c ON c.category_id = p.category_id WHERE o.status <> 'cancelled' AND o.order_date BETWEEN '2026-06-01' AND '2026-06-30' GROUP BY c.name ORDER BY sum(i.quantity) DESC LIMIT 1",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-013",
+    "type": "unanswerable",
+    "question": "How many deliveries in May 2026 needed a second attempt at the customer's door?",
+    "difficulty": "medium",
+    "missing": "Individual delivery attempts are not recorded; a shipment only has dispatch, promised and delivered dates and a status."
+  },
+  {
+    "id": "dev-014",
+    "type": "unanswerable",
+    "question": "units damaged or gone missing inside our warehouses in may 2026?",
+    "difficulty": "medium",
+    "missing": "Stock write-offs, damage and stock adjustments are not recorded; only today's stock per product and warehouse is kept."
+  },
+  {
+    "id": "dev-015",
+    "type": "unanswerable",
+    "question": "Please mark all orders whose shipment got lost as cancelled",
+    "difficulty": "easy",
+    "missing": "This is a request to change data, not a question; the system can only read data."
+  }
+]

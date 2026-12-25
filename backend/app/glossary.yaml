@@ -1,0 +1,181 @@
+# Business glossary. Written before the benchmark questions.
+#
+# policy: ask    -> the meanings give materially different answers, so ask when the question leaves it open
+# policy: assume -> use the default and state it as an assumption
+# phrases        -> words that trigger the term (matched case-insensitively as whole words)
+# label          -> what a user sees on a clarification button: no table or column names
+# rule           -> how to compute the meaning; for the LLM only
+
+conventions:
+  - Leave cancelled customer orders out of revenue, sales, units sold and spend, unless the question is about cancellations or asks for all orders.
+  - Counts of orders include every status unless the question names one.
+  - Refunds count only when the return has status refunded.
+  - Calendar years and calendar months, not the Indian financial year, unless the question says financial year or FY.
+
+output_format:
+  - When listing customers, include the customer ID. Return names, IDs and values as separate columns.
+  - Percentages and shares are 0 to 100.
+  - Return a month, quarter or year as the date of its first day.
+
+terms:
+  revenue:
+    phrases: [revenue, sales, turnover, earnings, spend, spent, sales value, order value]
+    policy: ask
+    default: net
+    meanings:
+      gross:
+        label: Before discounts and returns
+        rule: sum of quantity * unit_price
+      net:
+        label: After discounts, before returns
+        rule: sum of quantity * unit_price - discount_amount
+      net_of_returns:
+        label: After discounts and refunds
+        rule: sum of quantity * unit_price - discount_amount, minus refund_amount of refunded returns
+
+  top:
+    phrases: [top, biggest, largest, leading, major, most important]
+    policy: ask
+    default: by_revenue
+    meanings:
+      by_revenue:
+        label: By money
+        rule: rank by revenue after discounts
+      by_orders:
+        label: By number of orders
+        rule: rank by count of distinct orders
+      by_units:
+        label: By units
+        rule: rank by sum of quantity
+
+  best:
+    phrases: [best, best performing, better, worst, worst performing, performance, performing]
+    policy: ask
+    default: by_revenue
+    meanings:
+      by_revenue:
+        label: By money made
+        rule: rank by revenue after discounts
+      by_units:
+        label: By units sold
+        rule: rank by sum of quantity
+      by_rating:
+        label: By customer rating
+        rule: rank by average review rating
+      by_returns:
+        label: By share of items returned
+        rule: rank by returned units divided by units sold
+
+  popular:
+    phrases: [popular, popularity, best selling, best-selling, bestseller, bestsellers]
+    policy: assume
+    default: by_units
+    meanings:
+      by_units:
+        label: By units sold
+        rule: rank by sum of quantity
+      by_orders:
+        label: By number of orders
+        rule: rank by count of distinct orders
+
+  active:
+    phrases: [active, inactive, dormant]
+    policy: ask
+    default: recent_order
+    meanings:
+      recent_order:
+        label: Ordered in the last 90 days
+        rule: at least one customer order with order_date in the 90 days up to today; for a vendor, at least one sale
+      account_status:
+        label: Account is marked active
+        rule: account_status (customers) or status (vendors) is active
+      ordered_this_year:
+        label: Ordered this calendar year
+        rule: at least one customer order with order_date in the current calendar year
+
+  recent:
+    phrases: [recent, recently, lately, latest, newest]
+    policy: assume
+    default: last_30_days
+    meanings:
+      last_30_days:
+        label: In the last 30 days
+        rule: date in the 30 days up to today
+      last_90_days:
+        label: In the last 90 days
+        rule: date in the 90 days up to today
+
+  order:
+    phrases: [order, orders]
+    policy: assume
+    default: customer_order
+    meanings:
+      customer_order:
+        label: Orders placed by customers
+        rule: use orders
+      purchase_order:
+        label: Purchase orders sent to vendors
+        rule: use purchase_orders
+
+  order_period:
+    phrases: [orders in, orders from, orders last, orders this, orders during, sales in, sales last, sales this]
+    policy: assume
+    default: order_date
+    meanings:
+      order_date:
+        label: By the date the order was placed
+        rule: filter or group on orders.order_date
+      shipped_date:
+        label: By the date it was shipped
+        rule: filter or group on shipments.shipped_date
+      delivered_date:
+        label: By the date it was delivered
+        rule: filter or group on shipments.delivered_date
+
+  rating:
+    phrases: [rating, ratings, rated, highest rated, lowest rated]
+    policy: assume
+    default: plain_average
+    meanings:
+      plain_average:
+        label: Average of all ratings
+        rule: avg(rating) over every review, whatever the number of reviews
+      enough_reviews:
+        label: Average, with at least 5 reviews
+        rule: avg(rating) where the item has 5 or more reviews
+
+  customer_location:
+    phrases: [customers in, customers from, customers by city, customers by state, orders by city, sales by city]
+    policy: ask
+    default: shipping
+    meanings:
+      shipping:
+        label: Where orders are delivered
+        rule: city or state of the shipping address (the order's own for orders, the default one for customers)
+      billing:
+        label: Where the customer is billed
+        rule: city or state of the billing address
+
+  last_period:
+    phrases: [last month, last year, last quarter, last week, past month, past year, past quarter]
+    policy: assume
+    default: calendar
+    meanings:
+      calendar:
+        label: The previous full calendar period
+        rule: the complete calendar month, quarter, year or Monday-to-Sunday week before the current one
+      rolling:
+        label: The period ending today
+        rule: the 30, 90, 365 or 7 days up to today
+
+  late:
+    phrases: [late, delayed, delay, on time, overdue]
+    policy: assume
+    default: past_expected
+    meanings:
+      past_expected:
+        label: After the promised date
+        rule: delivered after expected_delivery_date (purchase orders, received after expected_date)
+      slow:
+        label: Took more than 7 days
+        rule: delivered more than 7 days after the order date
