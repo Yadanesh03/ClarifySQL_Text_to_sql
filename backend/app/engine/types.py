@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.llm.client import Reply
 from app.sql.execute import QueryResult
@@ -40,7 +40,7 @@ class Clarification(BaseModel):
 class UserReply(BaseModel):
     """Exactly one of the three is set."""
     option_id: str | None = None
-    text: str | None = None
+    text: str | None = Field(None, max_length=500)
     best_guess: bool = False
 
     def is_valid(self) -> bool:

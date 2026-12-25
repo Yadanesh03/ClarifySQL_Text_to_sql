@@ -39,6 +39,7 @@ class TurnState(BaseModel):
     pending: Clarification | None = None
     repaired: bool = False      # the one repair attempt was used
     first_error: str = ""
+    model: str = ""             # the model that wrote the current readings
 
 
 class ClarifyingEngine:
@@ -110,6 +111,7 @@ class ClarifyingEngine:
             step.replies += error.replies
             return state, self._end(step, Outcome("failed", error=str(error)), Decision(action="failed", reason=str(error)))
         step.replies += replies
+        state.model = replies[-1].model
         state.live = apply_policies(state.analysis, state.settled)
         return self._decide(state, step, self._run(state, step))
 

@@ -64,7 +64,7 @@ class Sessions:
             state, step = self.engine.start(question, history)
         else:
             state, step = None, Step(outcome=answer_directly(question, self.client))
-        answer = self._answer(question, step)
+        answer = self._answer(question, state, step)
         with self._connect() as conn:
             # One writer per conversation, so that two questions at once cannot both leave a clarification open.
             conn.execute("SELECT 1 FROM app.conversations WHERE conversation_id = %s FOR UPDATE", [conversation_id])
@@ -103,7 +103,7 @@ class Sessions:
             if reply.option_id is not None and reply.option_id not in options:
                 raise SessionError("That option does not belong to this question.")
             state, step = self.engine.reply(TurnState.model_validate(row["state"]), reply)
-            answer = self._answer(row["question"], step)
+            answer = self._answer(row["question"], state, step)
             said = "Best guess" if reply.best_guess else reply.text or options[reply.option_id]
             conn.execute("UPDATE app.clarifications SET status = 'answered', reply = %s WHERE clarification_id = %s",
                          [said, clarification_id])
@@ -128,14 +128,16 @@ class Sessions:
         return [PastQuestion(question=r["question"], clarifications=r["said"], sql=r["answer"]["sql"],
                              understood_as=r["answer"]["understood_as"]) for r in reversed(rows)]
 
-    def _answer(self, question: str, step: Step) -> dict | None:
+    def _answer(self, question: str, state: TurnState | None, step: Step) -> dict | None:
         if step.outcome is None:
             return None
         outcome, text = step.outcome, ""
         if outcome.kind == "answered":
             text, replies = phrase_answer(outcome.understood_as or question, outcome.result, self.client)
             outcome.replies += replies
-        return answer_payload(outcome, text, self.client.model)
+        # A click can reuse earlier queries without a new LLM call; then the model that wrote them answered.
+        models = [state.model if state else "", *(r.model for r in outcome.replies)]
+        return answer_payload(outcome, text, [m for m in dict.fromkeys(models) if m])
 
     def _save(self, conn, turn_id: int, state: TurnState | None, step: Step, answer: dict | None) -> None:
         conn.execute("UPDATE app.turns SET status = %s, state = %s, answer = %s WHERE turn_id = %s",
@@ -159,11 +161,11 @@ class Sessions:
              "status": c["status"], "reply": c["reply"]} for c in clarifications]}
 
 
-def answer_payload(outcome: Outcome, text: str, model: str) -> dict:
+def answer_payload(outcome: Outcome, text: str, models: list[str]) -> dict:
     """An outcome as JSON, with the rows capped for display."""
     payload = {"kind": outcome.kind, "text": text, "sql": outcome.sql, "assumptions": outcome.assumptions,
                "note": outcome.note, "understood_as": outcome.understood_as, "missing": outcome.missing,
-               "closest_question": outcome.closest_question, "error": outcome.error, "model": model}
+               "closest_question": outcome.closest_question, "error": outcome.error, "models": models}
     if outcome.result:
         limit, rows = get_config().ui.max_display_rows, outcome.result.rows
         payload |= {"sql": outcome.result.sql, "columns": outcome.result.columns,

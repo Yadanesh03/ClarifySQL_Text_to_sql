@@ -8,11 +8,12 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
 
 ## Status
 
-- Phases 1 (database), 2 (benchmark dataset), 3 (Gemini client, SQL safety, system A) and 4 (clarification engine,
-  systems B and C, simulated user, conversation store) are done. Next: Phase 5.
+- Phases 1 (database), 2 (benchmark dataset), 3 (Gemini client, SQL safety, system A), 4 (clarification engine,
+  systems B and C, simulated user, conversation store) and 5 (API, frontend, Groq fallback) are done. Next: Phase 6.
 - The test split is frozen. **Do not open `test.json` or `review_test.csv`** before the Phase 6 run, and do not
   print their contents from scripts or tests.
-- The Gemini key in the user's `.env` is named `Gemini_API`; accept that name as well as `GEMINI_API_KEY`.
+- The Gemini key in the user's `.env` is named `Gemini_API` and the Groq key `GROQ_API`; accept those names as well as
+  `GEMINI_API_KEY` and `GROQ_API_KEY`.
 
 ## Rules
 
@@ -57,7 +58,8 @@ backend/app/db/seed.py    rebuilds the `shop` schema, loads data, creates the re
 backend/app/glossary.yaml business terms, their meanings, defaults and ask/assume policy
 backend/app/context.py    schema, glossary and "today" as prompt text, shared by every system
 backend/app/llm/          client.py (cache, retries, JSON checks), store.py (SQLite cache and rate limits),
-                          gemini.py (the only code that calls the API), check.py (reliability check)
+                          gemini.py and groq.py (the only code that calls the APIs), check.py (reliability check),
+                          fallback.py (live app only: Groq takes over when Gemini cannot answer)
 backend/app/sql/          validate.py (allow-list check of LLM SQL), execute.py (runs it read-only)
 backend/app/db/app_schema.py  creates the `app` schema (conversations) and its own role
 backend/app/engine/       the assistant, independent of the API layer:
@@ -69,12 +71,15 @@ backend/app/engine/       the assistant, independent of the API layer:
     compare.py            result-set comparison, used by the engine and for scoring
     session.py            stores conversations, clarifications and logged decisions in PostgreSQL
     answer.py, types.py   English answer from the rows; types shared by everything above
+backend/app/api.py        FastAPI endpoints, a thin layer over session.py; serve.py starts it on 127.0.0.1
+backend/app/benchmark_results.py  format of results.json: the benchmark writes it, the benchmark page shows it
 backend/app/ask.py        one question without clarification; backend/app/chat.py: chat with clarification
 backend/benchmark/data/   dev.json, test.json, review sheets (generated CSV), test.sha256 (freeze lock)
 backend/benchmark/dataset.py  question format, loader and freeze lock
 backend/benchmark/check_dataset.py  runs every gold query and writes the review sheets
 backend/benchmark/systems.py  runs one question through A, B or C; simulated_user.py answers clarifications
 backend/benchmark/run_dev.py  runs and scores the systems on the dev split; --dry-run estimates the test run
+frontend/src/             React app: Chat.jsx holds the state, Turn, Clarification, Answer and Benchmark show it
 backend/tests/            pytest; database tests need a seeded database; llm_fakes.py is the mocked LLM
 .cache/llm.sqlite         LLM reply cache and request log (not committed; deleting it loses the daily count)
 ```
@@ -94,11 +99,20 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 .venv\Scripts\python -m benchmark.check_dataset dev  check gold SQL and rewrite the review sheet
 .venv\Scripts\python -m pytest -q        run the tests
 .venv\Scripts\python -m app.db.app_schema  create or update the conversation store (keeps its data)
+.venv\Scripts\python -m app.serve            start the API on http://127.0.0.1:8000 (also serves frontend/dist)
 .venv\Scripts\python -m app.chat -v         chat with the clarification engine and see its decisions
 .venv\Scripts\python -m app.ask "..." -v  ask one question (system A)
 .venv\Scripts\python -m app.llm.check     check the models and send 5 live prompts (--list-only sends none)
 .venv\Scripts\python -m benchmark.run_dev --systems A,B,C -v  run the dev split, from the cache where possible
 .venv\Scripts\python -m benchmark.run_dev --dry-run  estimate calls, tokens and time of the test run
+```
+
+From `frontend/`:
+
+```
+npm install                              once
+npm run dev                              http://127.0.0.1:5173, forwards /api to the API on port 8000
+npm run build                            writes frontend/dist, which the API then serves itself
 ```
 
 ## Data conventions
@@ -127,6 +141,13 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 - `AMBIGUITY_TYPES` and `Checks` in `analysis.py` are shared by B and C, so that B is a fair baseline: only the
   deterministic checks and the result comparison are missing from it. Tune both on dev, never only C. All systems share `business_context()`.
 - The `app` role cannot read `shop`, and the read-only role cannot read `app`.
+
+## Live app conventions
+
+- The live app uses `create_live_client()` (Gemini with Groq as fallback); the benchmark and the command-line tools
+  use `create_client()`, which never switches models. Each answer names the models that wrote it.
+- API errors are JSON with `code` and a `message` that can be shown to the user as it is.
+- In the frontend, marigold is used only where the app asks the user something.
 
 ## Benchmark dataset
 

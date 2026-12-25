@@ -59,3 +59,19 @@ rpd = 20
 structured_output = true
 temperature = 0
 thinking_level = "low"
+
+# Live app only, and only if GROQ_API_KEY is set. The benchmark never uses it.
+# Takes over when Gemini has fewer than switch_below daily calls left or stops answering, until the Gemini reset.
+[llm.fallback]
+model = "openai/gpt-oss-120b"
+switch_below = 20
+rpm = 10
+tpm = 8000
+rpd = 100
+structured_output = false
+temperature = 0
+thinking_level = "low"
+
+[api]
+# Listens on 127.0.0.1 only.
+port = 8000

@@ -57,13 +57,10 @@ class LlmClient:
 
         `refresh` skips reading the cache, for measuring the live API.
         """
-        json_schema = schema.model_json_schema()
-        if not self.limits.structured_output:
-            system += ("\n\nReply with one JSON object and nothing else: no Markdown, no explanation. "
-                       f"It must follow this JSON schema:\n{json.dumps(json_schema)}")
+        system, json_schema = self._prepare(system, schema)
         replies, prompt = [], user
         for _ in range(2):
-            reply = self._complete(system, prompt, json_schema if self.limits.structured_output else None, refresh)
+            reply = self._complete(system, prompt, json_schema, refresh)
             replies.append(reply)
             try:
                 return schema.model_validate_json(extract_json(reply.text)), replies
@@ -73,9 +70,24 @@ class LlmClient:
                 prompt = f"{user}\n\nYour previous reply was rejected ({problem}). Reply again with valid JSON."
         raise InvalidReply("The model did not return a usable reply, even after one retry.", replies)
 
-    def _complete(self, system: str, user: str, schema: dict | None, refresh: bool) -> Reply:
+    def is_cached(self, system: str, user: str, schema: type[BaseModel]) -> bool:
+        system, json_schema = self._prepare(system, schema)
+        return self.store.get_reply(self._key(system, user, json_schema)) is not None
+
+    def _prepare(self, system: str, schema: type[BaseModel]) -> tuple[str, dict | None]:
+        """Where the JSON schema goes: into the API request or, if the model cannot do that, into the prompt."""
+        json_schema = schema.model_json_schema()
+        if self.limits.structured_output:
+            return system, json_schema
+        return (f"{system}\n\nReply with one JSON object and nothing else: no Markdown, no explanation. "
+                f"It must follow this JSON schema:\n{json.dumps(json_schema)}"), None
+
+    def _key(self, system: str, user: str, schema: dict | None) -> str:
         request = [self.model, self.limits.temperature, self.limits.thinking_level, system, user, schema]
-        key = hashlib.sha256(json.dumps(request).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(request).encode()).hexdigest()
+
+    def _complete(self, system: str, user: str, schema: dict | None, refresh: bool) -> Reply:
+        key = self._key(system, user, schema)
         if not refresh and (saved := self.store.get_reply(key)):
             return replace(Reply(**saved), cached=True)
         reply = self._send(system, user, schema)
@@ -102,7 +114,7 @@ class LlmClient:
                 self.store.finish(request_id, "refused")
                 raise
             latency = time.perf_counter() - started
-            self.store.finish(request_id, "ok", raw.input_tokens)
+            self.store.finish(request_id, "ok", raw.counted_tokens or raw.input_tokens)
             log.info("%s: %s input tokens, %s output tokens, %.1fs",
                      self.model, raw.input_tokens, raw.output_tokens, latency)
             return Reply(raw.text, self.model, raw.input_tokens, raw.output_tokens, latency, failed_tries=attempt)

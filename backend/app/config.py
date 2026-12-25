@@ -47,11 +47,17 @@ class ModelConfig(BaseModel):
     thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
 
 
+class FallbackConfig(ModelConfig):
+    model: str
+    switch_below: int = Field(ge=0)
+
+
 class LlmConfig(BaseModel):
     model: str
     timeout_s: int
     max_attempts: int = Field(ge=1)
     models: dict[str, ModelConfig]
+    fallback: FallbackConfig | None = None
 
     @model_validator(mode="after")
     def check_model(self):
@@ -60,12 +66,17 @@ class LlmConfig(BaseModel):
         return self
 
 
+class ApiConfig(BaseModel):
+    port: int
+
+
 class Config(BaseModel):
     data: DataConfig
     database: DatabaseConfig
     clarification: ClarificationConfig
     ui: UiConfig
     llm: LlmConfig
+    api: ApiConfig
 
 
 class Secrets(BaseSettings):
@@ -75,6 +86,7 @@ class Secrets(BaseSettings):
     database_readonly_url: str
     database_app_url: str
     gemini_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("gemini_api_key", "gemini_api"))
+    groq_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("groq_api_key", "groq_api"))
 
 
 @lru_cache

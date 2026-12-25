@@ -15,6 +15,7 @@ class RawReply:
     text: str
     input_tokens: int | None
     output_tokens: int | None
+    counted_tokens: int | None = None  # what counts towards the tokens-per-minute limit, if not the input alone
 
 
 class TransportError(Exception):
