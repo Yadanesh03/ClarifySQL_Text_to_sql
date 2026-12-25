@@ -12,8 +12,8 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
   systems B and C, simulated user, conversation store) and 5 (API, frontend, Groq fallback) are done. Next: Phase 6.
 - The test split is frozen. **Do not open `test.json` or `review_test.csv`** before the Phase 6 run, and do not
   print their contents from scripts or tests.
-- The Gemini key in the user's `.env` is named `Gemini_API` and the Groq key `GROQ_API`; accept those names as well as
-  `GEMINI_API_KEY` and `GROQ_API_KEY`.
+- The user's `.env` names the Groq key `GROQ_API` and holds two Gemini keys. Only `Gemini_API_2` is used: it replaced
+  `Gemini_API` on 25 December 2026. `GEMINI_API_KEY`, if set, comes first. Never use a second key as a backup.
 
 ## Rules
 
@@ -78,6 +78,9 @@ backend/benchmark/data/   dev.json, test.json, review sheets (generated CSV), te
 backend/benchmark/dataset.py  question format, loader and freeze lock
 backend/benchmark/check_dataset.py  runs every gold query and writes the review sheets
 backend/benchmark/systems.py  runs one question through A, B or C; simulated_user.py answers clarifications
+backend/benchmark/run.py   the benchmark: runs, resumes and publishes; records.py is what it saves per question,
+                          metrics.py the numbers, report.py the Markdown report and the limitations
+backend/benchmark/results/<model>/  records.jsonl (raw outputs), run.json, results.json, report.md (committed)
 backend/benchmark/run_dev.py  runs and scores the systems on the dev split; --dry-run estimates the test run
 frontend/src/             React app: Chat.jsx holds the state, Turn, Clarification, Answer and Benchmark show it
 backend/tests/            pytest; database tests need a seeded database; llm_fakes.py is the mocked LLM
@@ -104,7 +107,9 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 .venv\Scripts\python -m app.ask "..." -v  ask one question (system A)
 .venv\Scripts\python -m app.llm.check     check the models and send 5 live prompts (--list-only sends none)
 .venv\Scripts\python -m benchmark.run_dev --systems A,B,C -v  run the dev split, from the cache where possible
-.venv\Scripts\python -m benchmark.run_dev --dry-run  estimate calls, tokens and time of the test run
+.venv\Scripts\python -m benchmark.run --dry-run  estimate calls, tokens and time of the test run
+.venv\Scripts\python -m benchmark.run        run or resume the benchmark on the test split (needs a clean git tree)
+.venv\Scripts\python -m benchmark.run --split dev  rehearse it on the dev split; writes to .cache
 ```
 
 From `frontend/`:
@@ -148,6 +153,12 @@ npm run build                            writes frontend/dist, which the API the
   use `create_client()`, which never switches models. Each answer names the models that wrote it.
 - API errors are JSON with `code` and a `message` that can be shown to the user as it is.
 - In the frontend, marigold is used only where the app asks the user something.
+
+## Benchmark run
+
+- `prompt_version` is a hash of everything that can change an answer (`DECISIVE` in `run.py`). A run refuses to resume
+  after such a change. Metrics and report code may change: running again only rewrites the published files.
+- Nothing is published while a question is pending. API failures stay pending; invalid JSON and failed SQL are wrong.
 
 ## Benchmark dataset
 

@@ -85,7 +85,9 @@ class Secrets(BaseSettings):
     database_admin_url: str
     database_readonly_url: str
     database_app_url: str
-    gemini_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("gemini_api_key", "gemini_api"))
+    # One key is used, the first name found. The others are never a backup: no key rotation.
+    gemini_api_key: SecretStr | None = Field(
+        None, validation_alias=AliasChoices("gemini_api_key", "gemini_api_2", "gemini_api"))
     groq_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("groq_api_key", "groq_api"))
 
 

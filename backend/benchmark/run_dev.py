@@ -10,14 +10,12 @@ import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-import psycopg
-
 from app.cli import print_quota, set_up
-from app.config import ROOT, get_secrets
+from app.config import ROOT
 from app.llm.client import LlmClient, create_client
 from app.llm.errors import LlmError, LlmUnavailable
 from benchmark.dataset import Question, load
-from benchmark.systems import SYSTEMS, SystemRun, run_system, score
+from benchmark.systems import SYSTEMS, SystemRun, gold_rows, run_system, score
 
 WORKERS = 4  # the client's limiter still keeps the request rate under the model's RPM
 STATS_PATH = ROOT / ".cache" / "dev_stats.json"
@@ -50,8 +48,7 @@ def run_split(systems: list[str], questions: list[Question], client: LlmClient, 
     with ThreadPoolExecutor(WORKERS) as pool:
         runs = dict(zip([(s, q.id) for s, q in jobs], pool.map(attempt, jobs)))
 
-    with psycopg.connect(get_secrets().database_readonly_url, connect_timeout=30, autocommit=True) as conn:
-        gold = {q.id: [conn.execute(m.sql).fetchall() for m in q.meanings] for q in questions}
+    gold = gold_rows(questions)
     stats = json.loads(STATS_PATH.read_text(encoding="utf-8")) if STATS_PATH.exists() else {}
     pending = 0
     for system in systems:

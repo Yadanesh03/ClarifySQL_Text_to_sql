@@ -83,3 +83,8 @@ def test_unanswerable_is_scored_by_detection(tmp_path):
     question = Question.model_validate({"id": "x-2", "type": "unanswerable", "question": "bounce rate?",
                                         "difficulty": "easy", "missing": "Web traffic"})
     assert score(question, run_system("C", question, fake_client(tmp_path, UNANSWERABLE)), []).main == 1.0
+
+
+def test_a_simulated_user_that_fails_is_not_sure(tmp_path):
+    reply, replies = answer("q", "intent", ASKED, fake_client(tmp_path, "nonsense", "nonsense"))
+    assert reply.text == "I'm not sure" and len(replies) == 2

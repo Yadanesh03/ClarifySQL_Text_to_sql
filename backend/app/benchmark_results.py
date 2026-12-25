@@ -4,9 +4,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from app.config import ROOT
+from app.config import ROOT, get_config
 
-RESULTS_PATH = ROOT / "backend" / "benchmark" / "results" / "results.json"
+RESULTS_DIR = ROOT / "backend" / "benchmark" / "results"  # one folder per model
 
 
 class _Strict(BaseModel):
@@ -61,6 +61,7 @@ class BenchmarkResults(_Strict):
     limitations: list[str]
 
 
-def load_results(path: Path = RESULTS_PATH) -> BenchmarkResults | None:
-    """None if the benchmark has not run yet."""
+def load_results(path: Path | None = None) -> BenchmarkResults | None:
+    """The results of the configured model. None if the benchmark has not run yet."""
+    path = path or RESULTS_DIR / get_config().llm.model / "results.json"
     return BenchmarkResults.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None

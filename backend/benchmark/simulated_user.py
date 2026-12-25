@@ -12,6 +12,7 @@ from pydantic import BaseModel, model_validator
 
 from app.engine.types import Clarification, UserReply
 from app.llm.client import LlmClient, Reply
+from app.llm.errors import InvalidReply
 
 SEED = 7
 NOT_SURE = "I'm not sure"
@@ -45,9 +46,12 @@ def answer(question: str, intent: str, clarification: Clarification, client: Llm
     random.Random(f"{SEED}|{question}|{intent}").shuffle(options)
     message = {"your_question": question, "what_you_want": intent, "assistant_asks": clarification.question,
                "options": {str(i): o.label for i, o in enumerate(options, 1)}}
-    reply, replies = client.generate(INSTRUCTIONS, json.dumps(message, ensure_ascii=False), SimulatedReply)
+    try:
+        reply, replies = client.generate(INSTRUCTIONS, json.dumps(message, ensure_ascii=False), SimulatedReply)
+    except InvalidReply as error:  # the user's failure, not the system's
+        return UserReply(text=NOT_SURE), error.replies
     if reply.kind == "option" and 1 <= reply.option <= len(options):
         return UserReply(option_id=options[reply.option - 1].id), replies
     if reply.kind == "own_words":
-        return UserReply(text=reply.text), replies
+        return UserReply(text=reply.text[:500]), replies
     return UserReply(text=NOT_SURE), replies
