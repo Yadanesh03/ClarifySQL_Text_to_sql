@@ -4,8 +4,9 @@ import tomllib
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,11 +25,41 @@ class DataConfig(BaseModel):
 
 class DatabaseConfig(BaseModel):
     statement_timeout_ms: int
+    max_rows: int
+
+
+class UiConfig(BaseModel):
+    max_display_rows: int
+    max_answer_rows: int
+
+
+class ModelConfig(BaseModel):
+    rpm: int = Field(gt=0)
+    tpm: int = Field(gt=0)
+    rpd: int = Field(gt=0)
+    structured_output: bool
+    temperature: float | None = None
+    thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
+
+
+class LlmConfig(BaseModel):
+    model: str
+    timeout_s: int
+    max_attempts: int = Field(ge=1)
+    models: dict[str, ModelConfig]
+
+    @model_validator(mode="after")
+    def check_model(self):
+        if self.model not in self.models:
+            raise ValueError(f"llm.model is {self.model!r}, which has no [llm.models] section")
+        return self
 
 
 class Config(BaseModel):
     data: DataConfig
     database: DatabaseConfig
+    ui: UiConfig
+    llm: LlmConfig
 
 
 class Secrets(BaseSettings):
@@ -36,6 +67,7 @@ class Secrets(BaseSettings):
 
     database_admin_url: str
     database_readonly_url: str
+    gemini_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("gemini_api_key", "gemini_api"))
 
 
 @lru_cache

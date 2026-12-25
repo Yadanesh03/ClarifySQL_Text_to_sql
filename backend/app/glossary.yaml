@@ -85,13 +85,13 @@ terms:
     meanings:
       recent_order:
         label: Ordered in the last 90 days
-        rule: at least one customer order with order_date in the 90 days up to today; for a vendor, at least one sale
+        rule: at least one customer order, not cancelled, with order_date in the last 90 days; for a vendor, at least one such sale
       account_status:
         label: Account is marked active
         rule: account_status (customers) or status (vendors) is active
       ordered_this_year:
         label: Ordered this calendar year
-        rule: at least one customer order with order_date in the current calendar year
+        rule: at least one customer order, not cancelled, with order_date in the current calendar year
 
   recent:
     phrases: [recent, recently, lately, latest, newest]
@@ -100,10 +100,10 @@ terms:
     meanings:
       last_30_days:
         label: In the last 30 days
-        rule: date in the 30 days up to today
+        rule: date in the last 30 days
       last_90_days:
         label: In the last 90 days
-        rule: date in the 90 days up to today
+        rule: date in the last 90 days
 
   order:
     phrases: [order, orders]
@@ -166,7 +166,7 @@ terms:
         rule: the complete calendar month, quarter, year or Monday-to-Sunday week before the current one
       rolling:
         label: The period ending today
-        rule: the 30, 90, 365 or 7 days up to today
+        rule: the last 30, 90, 365 or 7 days
 
   late:
     phrases: [late, delayed, delay, on time, overdue]

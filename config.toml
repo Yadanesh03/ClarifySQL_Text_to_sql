@@ -14,3 +14,43 @@ purchase_orders = 3000
 
 [database]
 statement_timeout_ms = 5000
+# Rows read from one query. Protects memory; far above any sensible answer.
+max_rows = 50000
+
+[ui]
+# Rows shown to a user, or sent to the LLM to phrase an answer.
+max_display_rows = 200
+max_answer_rows = 20
+
+[llm]
+model = "gemini-3.5-flash-lite"
+timeout_s = 60
+# Tries per request when Gemini returns 429 or 5xx or the connection fails.
+max_attempts = 5
+
+# Free-tier limits per model: correct them to what AI Studio shows for your project.
+# structured_output = false asks for JSON in the prompt instead of using the API feature.
+[llm.models."gemini-3.5-flash-lite"]
+rpm = 15
+tpm = 250000
+rpd = 500
+structured_output = true
+temperature = 0
+thinking_level = "low"
+
+# Optional second benchmark run after Phase 7. Run the reliability check on it first.
+[llm.models."gemma-4-31b-it"]
+rpm = 30
+tpm = 16000
+rpd = 14400
+structured_output = false
+temperature = 0
+
+# Short live demos only.
+[llm.models."gemini-3.8-flash"]
+rpm = 5
+tpm = 250000
+rpd = 20
+structured_output = true
+temperature = 0
+thinking_level = "low"

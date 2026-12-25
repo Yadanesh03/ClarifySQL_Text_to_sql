@@ -8,7 +8,7 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
 
 ## Status
 
-- Phase 1 (database) and Phase 2 (benchmark dataset) are done. Next: Phase 3.
+- Phases 1 (database), 2 (benchmark dataset) and 3 (Gemini client, SQL safety, system A) are done. Next: Phase 4.
 - The test split is frozen. **Do not open `test.json` or `review_test.csv`** before the Phase 6 run, and do not
   print their contents from scripts or tests.
 - The Gemini key in the user's `.env` is named `Gemini_API`; accept that name as well as `GEMINI_API_KEY`.
@@ -54,11 +54,19 @@ backend/app/db/schema.sql tables, constraints and the comments used as LLM schem
 backend/app/db/generate.py  deterministic data generator (pure Python, no database)
 backend/app/db/seed.py    rebuilds the `shop` schema, loads data, creates the read-only role
 backend/app/glossary.yaml business terms, their meanings, defaults and ask/assume policy
+backend/app/context.py    schema, glossary and "today" as prompt text, shared by every system
+backend/app/llm/          client.py (cache, retries, JSON checks), store.py (SQLite cache and rate limits),
+                          gemini.py (the only code that calls the API), check.py (reliability check)
+backend/app/sql/          validate.py (allow-list check of LLM SQL), execute.py (runs it read-only)
+backend/app/engine/       direct.py (system A), answer.py (English answer from the rows)
+backend/app/ask.py        ask one question from the command line
 backend/benchmark/data/   dev.json, test.json, review sheets (generated CSV), test.sha256 (freeze lock)
 backend/benchmark/dataset.py  question format, loader and freeze lock
 backend/benchmark/compare.py  result-set comparison used for scoring
 backend/benchmark/check_dataset.py  runs every gold query and writes the review sheets
-backend/tests/            pytest; database tests need a seeded database
+backend/benchmark/run_dev.py  runs and scores system A on the dev split
+backend/tests/            pytest; database tests need a seeded database; llm_fakes.py is the mocked LLM
+.cache/llm.sqlite         LLM reply cache and request log (not committed; deleting it loses the daily count)
 ```
 
 ## Commands
@@ -75,6 +83,9 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 .venv\Scripts\python -m app.db.seed      rebuild and reseed; prints row counts and checksums
 .venv\Scripts\python -m benchmark.check_dataset dev  check gold SQL and rewrite the review sheet
 .venv\Scripts\python -m pytest -q        run the tests
+.venv\Scripts\python -m app.ask "..." -v  ask one question (system A)
+.venv\Scripts\python -m app.llm.check     check the models and send 5 live prompts (--list-only sends none)
+.venv\Scripts\python -m benchmark.run_dev -v  run system A on the dev split, from the cache where possible
 ```
 
 ## Data conventions
@@ -84,6 +95,15 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 - `order_items (vendor_id, product_id)` has a foreign key to `vendor_products`, so a line can only
   name a vendor that really supplies the product.
 - Every table and column needs a `COMMENT`; a test enforces it.
+
+## LLM and SQL conventions
+
+- All LLM calls go through `LlmClient.generate`. It raises `LlmUnavailable` for API failures (never a wrong
+  answer) and `InvalidReply` after one JSON retry (counts as wrong).
+- All LLM-written SQL goes through `run_query`. It runs the SQL regenerated from the checked tree. A new SQL
+  function must be added to `ALLOWED_FUNCTIONS` in `validate.py`, with a test.
+- Gemini 3.5 and later ignore `temperature`; `thinking_level` in `config.toml` is the setting that matters.
+- Changing the prompt, glossary, schema comments or model settings changes the cache key, so a dev run costs quota.
 
 ## Benchmark dataset
 
