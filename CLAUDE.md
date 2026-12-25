@@ -8,7 +8,8 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
 
 ## Status
 
-- Phases 1 (database), 2 (benchmark dataset) and 3 (Gemini client, SQL safety, system A) are done. Next: Phase 4.
+- Phases 1 (database), 2 (benchmark dataset), 3 (Gemini client, SQL safety, system A) and 4 (clarification engine,
+  systems B and C, simulated user, conversation store) are done. Next: Phase 5.
 - The test split is frozen. **Do not open `test.json` or `review_test.csv`** before the Phase 6 run, and do not
   print their contents from scripts or tests.
 - The Gemini key in the user's `.env` is named `Gemini_API`; accept that name as well as `GEMINI_API_KEY`.
@@ -58,13 +59,22 @@ backend/app/context.py    schema, glossary and "today" as prompt text, shared by
 backend/app/llm/          client.py (cache, retries, JSON checks), store.py (SQLite cache and rate limits),
                           gemini.py (the only code that calls the API), check.py (reliability check)
 backend/app/sql/          validate.py (allow-list check of LLM SQL), execute.py (runs it read-only)
-backend/app/engine/       direct.py (system A), answer.py (English answer from the rows)
-backend/app/ask.py        ask one question from the command line
+backend/app/db/app_schema.py  creates the `app` schema (conversations) and its own role
+backend/app/engine/       the assistant, independent of the API layer:
+    linking.py            step 1: database values and glossary terms found in the question (no LLM)
+    analysis.py           step 2: the one LLM call that proposes readings with SQL; checks its quotes
+    decide.py             steps 3 and 4: compares results and decides whether to ask (pure Python)
+    clarify.py            system C: ties the steps together; state goes in and out as plain data
+    llm_only.py           system B (benchmark only); direct.py is system A
+    compare.py            result-set comparison, used by the engine and for scoring
+    session.py            stores conversations, clarifications and logged decisions in PostgreSQL
+    answer.py, types.py   English answer from the rows; types shared by everything above
+backend/app/ask.py        one question without clarification; backend/app/chat.py: chat with clarification
 backend/benchmark/data/   dev.json, test.json, review sheets (generated CSV), test.sha256 (freeze lock)
 backend/benchmark/dataset.py  question format, loader and freeze lock
-backend/benchmark/compare.py  result-set comparison used for scoring
 backend/benchmark/check_dataset.py  runs every gold query and writes the review sheets
-backend/benchmark/run_dev.py  runs and scores system A on the dev split
+backend/benchmark/systems.py  runs one question through A, B or C; simulated_user.py answers clarifications
+backend/benchmark/run_dev.py  runs and scores the systems on the dev split; --dry-run estimates the test run
 backend/tests/            pytest; database tests need a seeded database; llm_fakes.py is the mocked LLM
 .cache/llm.sqlite         LLM reply cache and request log (not committed; deleting it loses the daily count)
 ```
@@ -83,9 +93,12 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 .venv\Scripts\python -m app.db.seed      rebuild and reseed; prints row counts and checksums
 .venv\Scripts\python -m benchmark.check_dataset dev  check gold SQL and rewrite the review sheet
 .venv\Scripts\python -m pytest -q        run the tests
+.venv\Scripts\python -m app.db.app_schema  create or update the conversation store (keeps its data)
+.venv\Scripts\python -m app.chat -v         chat with the clarification engine and see its decisions
 .venv\Scripts\python -m app.ask "..." -v  ask one question (system A)
 .venv\Scripts\python -m app.llm.check     check the models and send 5 live prompts (--list-only sends none)
-.venv\Scripts\python -m benchmark.run_dev -v  run system A on the dev split, from the cache where possible
+.venv\Scripts\python -m benchmark.run_dev --systems A,B,C -v  run the dev split, from the cache where possible
+.venv\Scripts\python -m benchmark.run_dev --dry-run  estimate calls, tokens and time of the test run
 ```
 
 ## Data conventions
@@ -104,6 +117,16 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
   function must be added to `ALLOWED_FUNCTIONS` in `validate.py`, with a test.
 - Gemini 3.5 and later ignore `temperature`; `thinking_level` in `config.toml` is the setting that matters.
 - Changing the prompt, glossary, schema comments or model settings changes the cache key, so a dev run costs quota.
+
+## Clarification engine conventions
+
+- The LLM only proposes readings. Whether to ask is decided in `decide.py`, and every decision has a logged reason
+  (`app.decisions`; `-v` on the command line).
+- A glossary term with policy `ask` forces a question only if the query reads one of its `tables`, no valid quote
+  resolves it and the readings do not cover it. Terms with policy `assume` never cause a question.
+- `AMBIGUITY_TYPES` and `Checks` in `analysis.py` are shared by B and C, so that B is a fair baseline: only the
+  deterministic checks and the result comparison are missing from it. Tune both on dev, never only C. All systems share `business_context()`.
+- The `app` role cannot read `shop`, and the read-only role cannot read `app`.
 
 ## Benchmark dataset
 

@@ -1,4 +1,4 @@
-"""Decide whether a system's result set answers the question as well as the gold result does.
+"""Decide whether two result sets give the same answer. Used by the engine and for scoring the benchmark.
 
 Column names are ignored. Row order counts only when the question asks for an order. Money and
 averages get a small tolerance; whole numbers (counts, IDs) must be equal.

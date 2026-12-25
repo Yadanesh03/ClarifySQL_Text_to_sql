@@ -76,6 +76,7 @@ class GlossaryMeaning(_Strict):
 class Term(_Strict):
     phrases: list[str]
     policy: Literal["ask", "assume"]
+    tables: list[str] = []  # used by the decision logic only, not part of the prompt
     default: str
     meanings: dict[str, GlossaryMeaning]
 

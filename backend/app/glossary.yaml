@@ -2,6 +2,8 @@
 #
 # policy: ask    -> the meanings give materially different answers, so ask when the question leaves it open
 # policy: assume -> use the default and state it as an assumption
+# tables         -> only for ask: the term matters only if the query reads one of these ("spend" on purchase orders is
+#                   not revenue), so nothing is asked otherwise
 # phrases        -> words that trigger the term (matched case-insensitively as whole words)
 # label          -> what a user sees on a clarification button: no table or column names
 # rule           -> how to compute the meaning; for the LLM only
@@ -21,6 +23,7 @@ terms:
   revenue:
     phrases: [revenue, sales, turnover, earnings, spend, spent, sales value, order value]
     policy: ask
+    tables: [order_items]
     default: net
     meanings:
       gross:
@@ -36,6 +39,7 @@ terms:
   top:
     phrases: [top, biggest, largest, leading, major, most important]
     policy: ask
+    tables: [orders, order_items]
     default: by_revenue
     meanings:
       by_revenue:
@@ -51,6 +55,7 @@ terms:
   best:
     phrases: [best, best performing, better, worst, worst performing, performance, performing]
     policy: ask
+    tables: [orders, order_items, reviews, returns]
     default: by_revenue
     meanings:
       by_revenue:
@@ -81,6 +86,7 @@ terms:
   active:
     phrases: [active, inactive, dormant]
     policy: ask
+    tables: [customers, vendors, orders]
     default: recent_order
     meanings:
       recent_order:
@@ -147,6 +153,7 @@ terms:
   customer_location:
     phrases: [customers in, customers from, customers by city, customers by state, orders by city, sales by city]
     policy: ask
+    tables: [addresses]
     default: shipping
     meanings:
       shipping:

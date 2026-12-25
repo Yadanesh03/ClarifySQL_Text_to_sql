@@ -1,15 +1,15 @@
 """System A: turn a question straight into SQL. It never asks; it answers or says it cannot."""
 
 import json
-from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.context import business_context
-from app.llm.client import LlmClient, Reply
+from app.engine.types import Outcome
+from app.llm.client import LlmClient
 from app.llm.errors import InvalidReply
-from app.sql.execute import QueryResult, SqlFailed, run_query
+from app.sql.execute import SqlFailed, run_query
 
 INSTRUCTIONS = """You write PostgreSQL queries that answer questions about an e-commerce marketplace.
 
@@ -44,19 +44,6 @@ class DirectReply(BaseModel):
         if self.status == "unanswerable" and not self.missing.strip():
             raise ValueError("status is unanswerable but missing is empty")
         return self
-
-
-@dataclass
-class Outcome:
-    kind: Literal["answered", "unanswerable", "failed"]
-    sql: str = ""  # the last SQL tried
-    result: QueryResult | None = None
-    assumptions: list[str] = field(default_factory=list)
-    missing: str = ""
-    closest_question: str = ""
-    error: str = ""
-    repaired_error: str = ""  # the first error, when the repair attempt was used
-    replies: list[Reply] = field(default_factory=list)
 
 
 def answer_directly(question: str, client: LlmClient, refresh: bool = False) -> Outcome:

@@ -28,6 +28,11 @@ class DatabaseConfig(BaseModel):
     max_rows: int
 
 
+class ClarificationConfig(BaseModel):
+    max_rounds: int = Field(ge=0)
+    max_options: int = Field(ge=2)
+
+
 class UiConfig(BaseModel):
     max_display_rows: int
     max_answer_rows: int
@@ -58,6 +63,7 @@ class LlmConfig(BaseModel):
 class Config(BaseModel):
     data: DataConfig
     database: DatabaseConfig
+    clarification: ClarificationConfig
     ui: UiConfig
     llm: LlmConfig
 
@@ -67,6 +73,7 @@ class Secrets(BaseSettings):
 
     database_admin_url: str
     database_readonly_url: str
+    database_app_url: str
     gemini_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("gemini_api_key", "gemini_api"))
 
 

@@ -9,7 +9,7 @@ from app.llm import gemini
 from app.llm.errors import InvalidReply, LlmRequestError, LlmUnavailable, QuotaExhausted
 from app.llm.gemini import TransportError
 from app.llm.store import PACIFIC
-from tests.llm_fakes import FakeClock, FakeTransport, fake_client
+from tests.llm_fakes import FakeClock, fake_client
 
 
 class Shape(BaseModel):

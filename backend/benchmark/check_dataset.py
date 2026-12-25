@@ -12,7 +12,7 @@ import sqlglot
 from sqlglot import exp
 
 from app.config import get_secrets
-from benchmark.compare import compare
+from app.engine.compare import compare
 from benchmark.dataset import DATA_DIR, Question, load
 
 SAMPLE_ROWS = 5

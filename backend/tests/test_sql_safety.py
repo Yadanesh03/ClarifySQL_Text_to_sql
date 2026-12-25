@@ -7,7 +7,7 @@ from app.context import load_schema
 from app.sql import execute
 from app.sql.execute import SqlFailed, run_query
 from app.sql.validate import SqlRejected, validate
-from benchmark.compare import compare
+from app.engine.compare import compare
 from benchmark.dataset import load
 
 REJECTED = {

@@ -92,6 +92,14 @@ def _check_node(node: exp.Expr) -> None:
         raise SqlRejected(f"The type {node.sql('postgres')} is not allowed.")
 
 
+def tables_read(sql: str) -> set[str]:
+    """The names of the tables a query mentions; empty if it cannot be parsed."""
+    try:
+        return {t.name.lower() for t in sqlglot.parse_one(sql, read="postgres").find_all(exp.Table)}
+    except SqlglotError:
+        return set()
+
+
 def _clock_message(name: str) -> str:
     return f"{name} is not allowed because it depends on the clock. Use DATE '{get_config().data.today}' as today."
 

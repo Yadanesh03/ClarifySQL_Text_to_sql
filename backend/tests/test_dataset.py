@@ -6,6 +6,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from app.context import load_schema
 from app.db.seed import SCHEMA_SQL
 from benchmark import check_dataset
 from benchmark.dataset import Question, freeze, load
@@ -86,7 +87,9 @@ def test_glossary_is_well_formed():
     glossary = yaml.safe_load(GLOSSARY.read_text(encoding="utf-8"))
     assert glossary["conventions"] and glossary["output_format"]
     for name, term in glossary["terms"].items():
-        assert set(term) == {"phrases", "policy", "default", "meanings"}, name
+        assert set(term) - {"tables"} == {"phrases", "policy", "default", "meanings"}, name
+        assert ("tables" in term) == (term["policy"] == "ask"), name
+        assert set(term.get("tables", [])) <= load_schema().keys(), name
         assert term["policy"] in ("ask", "assume"), name
         assert term["default"] in term["meanings"], name
         assert 2 <= len(term["meanings"]) <= 4, name

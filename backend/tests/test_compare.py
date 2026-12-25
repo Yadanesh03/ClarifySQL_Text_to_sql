@@ -3,7 +3,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from benchmark.compare import compare
+from app.engine.compare import compare
 
 A = [("Mumbai", 10), ("Delhi", 7), ("Pune", 7)]
 
