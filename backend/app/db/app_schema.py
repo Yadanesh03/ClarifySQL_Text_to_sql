@@ -8,6 +8,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
 from app.config import get_secrets
+from app.db.seed import connect_admin
 
 SCHEMA = "app"
 
@@ -63,9 +64,8 @@ def create(conn: psycopg.Connection, app_url: str) -> None:
 
 
 def main() -> None:
-    secrets = get_secrets()
-    with psycopg.connect(secrets.database_admin_url, connect_timeout=30) as conn:
-        create(conn, secrets.database_app_url)
+    with connect_admin() as conn:
+        create(conn, get_secrets().database_app_url)
     print("The app schema and its role are ready.")
 
 

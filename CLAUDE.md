@@ -10,7 +10,8 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
 
 - Phases 1 (database), 2 (benchmark dataset), 3 (Gemini client, SQL safety, system A), 4 (clarification engine,
   systems B and C, simulated user, conversation store), 5 (API, frontend, Groq fallback) and 6 (benchmark) are done. The first benchmark showed no clear gain for
-  C, so the user asked to improve C; round 2 on `test2` is done and published. Next: Phase 7.
+  C, so the user asked to improve C; round 2 on `test2` is done and published. Phase 7 (README, `start.py`,
+  check from a clean copy) is done too, so all phases are complete.
 - Test splits are used once. `test` was run on 25 December 2026 (round 1) and `test2` on 26 December 2026 (round 2, commit
   `890c4e3`). Both results stay as published. No unseen test split is left: after a change to the engine, new scores need new questions.
 - **Never tune the engine, prompts or glossary on a test split**, not even on a used one. Use dev only.
@@ -51,6 +52,8 @@ Dependencies are added in the phase that first needs them.
 ## Layout
 
 ```
+README.md                 for people who visit the project: plain, specific wording; every number comes from a report
+start.py                  sets up what is missing and starts everything (standard library only)
 config.toml               fixed "today", seed and data scale (committed, no secrets)
 .env / .env.example       connection strings and API keys
 docker-compose.yml        PostgreSQL only
@@ -97,6 +100,7 @@ backend/tests/            pytest; database tests need a seeded database; llm_fak
 From the project root:
 
 ```
+python start.py                          set up what is missing and start the app on http://127.0.0.1:8000
 docker compose up -d --wait
 ```
 

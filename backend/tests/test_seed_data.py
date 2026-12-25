@@ -1,7 +1,9 @@
 """The seeded data has the planned size, is consistent and contains the required messy cases."""
 
+import psycopg
 import pytest
 
+from app.db import seed
 from app.db.generate import generate
 
 
@@ -115,3 +117,19 @@ MESSY_CASES = {
 def test_messy_case_is_present(name, scalar):
     text, minimum = MESSY_CASES[name]
     assert scalar(text) >= minimum
+
+
+def test_a_hanging_connection_is_tried_again(monkeypatch):
+    results = [psycopg.errors.ConnectionTimeout("slow"), psycopg.errors.ConnectionTimeout("slow"), "connection"]
+
+    def connect(*args, **kwargs):
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(seed.psycopg, "connect", connect)
+    assert seed.connect_admin(tries=3) == "connection"
+    results[:] = [psycopg.errors.ConnectionTimeout("slow")] * 2
+    with pytest.raises(SystemExit, match="does not answer"):
+        seed.connect_admin(tries=2)
