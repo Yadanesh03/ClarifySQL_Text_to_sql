@@ -10,9 +10,9 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
 
 - Phases 1 (database), 2 (benchmark dataset), 3 (Gemini client, SQL safety, system A), 4 (clarification engine,
   systems B and C, simulated user, conversation store), 5 (API, frontend, Groq fallback) and 6 (benchmark) are done. The first benchmark showed no clear gain for
-  C, so the user asked to improve C before Phase 7. In progress: tuning on dev, then one run on `test2`.
-- Test splits are used once. `test` was run on 25 December 2026 (round 1); its results stay as published. `test2` is frozen
-  for round 2: **do not open `test2.json` or `review_test2.csv`** before that run, and never print their contents.
+  C, so the user asked to improve C; round 2 on `test2` is done and published. Next: Phase 7.
+- Test splits are used once. `test` was run on 25 December 2026 (round 1) and `test2` on 26 December 2026 (round 2, commit
+  `890c4e3`). Both results stay as published. No unseen test split is left: after a change to the engine, new scores need new questions.
 - **Never tune the engine, prompts or glossary on a test split**, not even on a used one. Use dev only.
 - The user's `.env` names the Groq key `GROQ_API` and holds three Gemini keys. Only `Gemini_API_3` is used, as the user
   decided on 26 December 2026 for benchmark round 2 (`Gemini_API_2` ran round 1, and both older keys were used for dev tuning). `GEMINI_API_KEY`, if set, comes first. Never
