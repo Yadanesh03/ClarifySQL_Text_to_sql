@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -5,10 +6,11 @@ import pytest
 from google.genai import errors
 from pydantic import BaseModel
 
+from app.config import ModelConfig
 from app.llm import gemini
 from app.llm.errors import InvalidReply, LlmRequestError, LlmUnavailable, QuotaExhausted
 from app.llm.gemini import TransportError
-from app.llm.store import PACIFIC
+from app.llm.store import PACIFIC, Store
 from tests.llm_fakes import FakeClock, fake_client
 
 
@@ -174,3 +176,17 @@ def test_thinking_text_is_left_out_of_the_reply():
     response = SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=parts))])
     assert gemini._text(response) == '{"n": 1}'
     assert gemini._text(SimpleNamespace(candidates=[])) == ""
+
+
+def test_limits_are_counted_per_key_and_old_logs_are_upgraded(tmp_path):
+    path, clock = tmp_path / "llm.sqlite", FakeClock()
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE requests (id INTEGER PRIMARY KEY, model TEXT NOT NULL, at REAL NOT NULL, "
+                   "tokens INTEGER NOT NULL, status TEXT NOT NULL)")
+    db.close()
+    limits = ModelConfig(rpm=100, tpm=1000, rpd=2, structured_output=True)
+    first, second = (Store(path, clock, clock.sleep, account=name) for name in ("one", "two"))
+    first.acquire("m", limits, 1)
+    assert (first.remaining_today("m", limits), second.remaining_today("m", limits)) == (1, 2)
+    second.put_reply("k", {"text": "x"})
+    assert first.get_reply("k") == {"text": "x"}, "saved replies do not depend on the key"

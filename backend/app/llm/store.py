@@ -1,6 +1,7 @@
 """Disk cache of LLM replies and a log of every request, in one SQLite file.
 
-The request log is what the rate limiter reads, so the limits hold across processes and restarts.
+The request log is what the rate limiter reads, so the limits hold across processes and restarts. Limits belong to an API key,
+so every request is logged under a fingerprint of its key; the cache is shared.
 """
 
 import json
@@ -21,7 +22,8 @@ WINDOW_S = 60.0
 TABLES = """
 CREATE TABLE IF NOT EXISTS replies (key TEXT PRIMARY KEY, reply TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests (
-    id INTEGER PRIMARY KEY, model TEXT NOT NULL, at REAL NOT NULL, tokens INTEGER NOT NULL, status TEXT NOT NULL
+    id INTEGER PRIMARY KEY, model TEXT NOT NULL, at REAL NOT NULL, tokens INTEGER NOT NULL, status TEXT NOT NULL,
+    account TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS requests_by_model ON requests (model, at);
 """
@@ -29,11 +31,13 @@ CREATE INDEX IF NOT EXISTS requests_by_model ON requests (model, at);
 
 class Store:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, account: str = ""):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.path, self.clock, self.sleep = path, clock, sleep
+        self.path, self.clock, self.sleep, self.account = path, clock, sleep, account
         with self._connect() as db:
             db.executescript(TABLES)
+            if not any(column[1] == "account" for column in db.execute("PRAGMA table_info(requests)")):
+                db.execute("ALTER TABLE requests ADD COLUMN account TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _connect(self):
@@ -72,8 +76,8 @@ class Store:
 
     def _remaining(self, db, model: str, limits: ModelConfig) -> int:
         used, exhausted = db.execute(
-            "SELECT count(*), coalesce(sum(status = 'daily_limit'), 0) FROM requests WHERE model = ? AND at >= ?",
-            [model, self.day_start()]).fetchone()
+            "SELECT count(*), coalesce(sum(status = 'daily_limit'), 0) FROM requests "
+            "WHERE model = ? AND account = ? AND at >= ?", [model, self.account, self.day_start()]).fetchone()
         return 0 if exhausted else max(0, limits.rpd - used)
 
     def acquire(self, model: str, limits: ModelConfig, tokens: int) -> int:
@@ -86,16 +90,16 @@ class Store:
                         raise QuotaExhausted(model, self.reset_time())
                     wait = self._wait(db, model, limits, tokens)
                     if wait <= 0:
-                        return db.execute("INSERT INTO requests (model, at, tokens, status) VALUES (?, ?, ?, 'sent')",
-                                          [model, self.clock(), tokens]).lastrowid
+                        return db.execute("INSERT INTO requests (model, account, at, tokens, status) VALUES (?, ?, ?, ?, 'sent')",
+                                          [model, self.account, self.clock(), tokens]).lastrowid
                 finally:
                     db.execute("COMMIT")
             self.sleep(wait)
 
     def _wait(self, db, model: str, limits: ModelConfig, tokens: int) -> float:
         now = self.clock()
-        recent = db.execute("SELECT at, tokens FROM requests WHERE model = ? AND at > ? ORDER BY at",
-                            [model, now - WINDOW_S]).fetchall()
+        recent = db.execute("SELECT at, tokens FROM requests WHERE model = ? AND account = ? AND at > ? ORDER BY at",
+                            [model, self.account, now - WINDOW_S]).fetchall()
         requests, used, wait = len(recent), sum(size for _, size in recent), 0.0
         for at, size in recent:
             if requests < limits.rpm and used + tokens <= limits.tpm:

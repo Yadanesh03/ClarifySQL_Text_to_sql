@@ -3,7 +3,7 @@
 import pytest
 
 from app.context import load_glossary
-from app.engine.linking import find_terms, link_values
+from app.engine.linking import Findings, ValueMatch, find_terms, link_values
 
 
 def places(question):
@@ -67,3 +67,12 @@ def terms(question):
 ])
 def test_glossary_terms(question, expected):
     assert terms(question) == expected
+
+
+def test_parts_of_names_leave_out_what_is_a_whole_name():
+    found = Findings([ValueMatch("patel", "vendor name", ["Patel Traders"], 1, "part"),
+                      ValueMatch("patel", "customer surname", ["Patel"], 1, "exact"),
+                      ValueMatch("audio", "subcategory", ["Audio"], 1, "exact"),
+                      ValueMatch("audio", "top-level category", ["Audio and Video"], 1, "part"),
+                      ValueMatch("mumbay", "warehouse name", ["Mumbai Central Hub"], 1, "similar")], [])
+    assert found.parts_of_names() == {("vendors.name", "patel")}

@@ -6,7 +6,7 @@ import pytest
 from app.context import load_schema
 from app.sql import execute
 from app.sql.execute import SqlFailed, run_query
-from app.sql.validate import SqlRejected, validate
+from app.sql.validate import SqlRejected, grain, match_parts_of_names, validate
 from app.engine.compare import compare
 from benchmark.dataset import load
 
@@ -128,3 +128,36 @@ def test_a_lost_database_connection_is_not_blamed_on_the_query(monkeypatch):
     monkeypatch.setattr(execute.psycopg, "connect", refuse)
     with pytest.raises(psycopg.OperationalError):
         run_query("SELECT 1")
+
+
+def test_counting_the_groups_from_inside_is_rejected():
+    groups = "SELECT {} FROM orders o JOIN order_items i ON i.order_id = o.order_id GROUP BY o.order_id HAVING sum(i.quantity) >= 10"
+    with pytest.raises(SqlFailed, match="always 1"):
+        run_query(groups.format("count(DISTINCT o.order_id) AS n"))
+    assert run_query(groups.format("o.order_id, count(DISTINCT i.product_id) AS products")).rows
+    assert len(run_query(f"SELECT count(*) FROM ({groups.format('o.order_id')}) big").rows) == 1
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT avg(n) FROM (SELECT product_id, sum(quantity_on_hand) AS n FROM inventory GROUP BY product_id) p", "grouped"),
+    ("SELECT count(DISTINCT i.product_id) FROM inventory i", "distinct"),
+    ("SELECT avg(quantity_on_hand) FROM inventory", "average"),
+    ("SELECT count(*) FROM inventory", "count"),
+    ("SELECT sum(quantity_on_hand) FROM inventory", ""),
+])
+def test_how_a_query_treats_rows_of_the_same_product(sql, expected):
+    assert grain(sql, "product_id") == expected
+
+
+@pytest.mark.parametrize("condition, expected", [
+    ("v.name = 'Patel'", "v.name ILIKE '%Patel%'"),
+    ("lower(v.name) = 'patel'", "v.name ILIKE '%patel%'"),
+    ("v.name ILIKE 'Patel'", "v.name ILIKE '%Patel%'"),
+    ("v.name ILIKE '%Patel%'", None),   # already a partial match
+    ("v.name = 'Patel Traders'", None),  # a whole name
+    ("v.city = 'Patel'", None),          # another column
+])
+def test_a_part_of_a_name_is_matched_as_a_part(condition, expected):
+    sql = "SELECT COUNT(*) FROM vendors AS v WHERE {}"
+    changed = match_parts_of_names(sql.format(condition), {("vendors.name", "patel")}, load_schema())
+    assert changed == sql.format(expected or condition)

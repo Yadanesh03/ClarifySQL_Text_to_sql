@@ -28,6 +28,18 @@ AMBIGUITY_TYPES = """- metric: how a figure is calculated, when the question doe
 - reference: in a follow-up, what "them", "that" or "the same" points to
 """
 
+# Also shared. The model must commit itself on every kind: a list that may stay empty is left empty.
+HOW_TO_CHECK = """Fill in "checks" first, for every kind above, before you decide anything:
+- "read_as": how you read this side of the question, in a few words; "none" if the question has nothing of this kind.
+- "could_also_mean": the most plausible other meaning that a colleague who typed this question could have had in mind and
+  that needs a different query, given the tables and columns that exist. Look for it as if you had to prove your own
+  reading wrong. Empty only if there is none.
+- "settled_by": the exact words of the question or conversation that rule the other meaning out, copied. Write "glossary
+  default" if the glossary has a term with policy "assume" for it. Empty if nothing rules it out: do not explain why
+  your reading is more usual.
+A check with a "could_also_mean" and an empty "settled_by" is open.
+"""
+
 INSTRUCTIONS = """You analyse questions about an e-commerce marketplace for a system that answers them with PostgreSQL.
 You do not decide whether to ask the user: you list what the question can mean, and write the SQL for each reading.
 
@@ -39,12 +51,15 @@ STATUS
   interpretation. Say in "missing" what is not available, in plain words, and give in "closest_question" the nearest
   question the data can answer. Never replace what was asked by something else that happens to be available.
 
+DATA NEEDED
+Fill in "data_needed" first: every recorded fact that the answer has to be built from, such as an amount, an event date, a
+reason or a name, and the one column that holds exactly this fact. Write "not recorded" if there is none. A column about
+something else does not count, however similar it sounds: a vendor's city is not a customer's city. Figures that can be
+calculated from recorded facts are not facts themselves. If something is "not recorded", the status is "unanswerable".
+
 WHAT CAN BE AMBIGUOUS
-""" + AMBIGUITY_TYPES + """Fill in "checks" first: for each kind above, list every meaning that is plausible given the tables and columns that
-exist. One entry if the question, the conversation, "settled" or a glossary default with policy "assume" fixes it; an
-empty list if the question has nothing of that kind. Then decide: every check with two or more meanings that need
-different queries becomes an open point, with an interpretation for each meaning. Do not invent unlikely readings, and
-do not vary anything that is already fixed.
+""" + AMBIGUITY_TYPES + HOW_TO_CHECK + """Then decide: every open check becomes an open point, with an interpretation for each meaning. Do not vary anything that
+is already fixed.
 
 INTERPRETATIONS
 - Vary one thing at a time where possible. Name each open choice in "open_points" with a short question to the user, in
@@ -54,6 +69,8 @@ INTERPRETATIONS
   most 8 words, clear on its own, without table or column names.
 - For glossary terms with policy "assume", use the default meaning, mention it in "assumptions" and do not make it an
   open point, unless the question says otherwise.
+- If a name in the question can belong to different kinds of things, only the filter changes, not what is counted: the orders of
+  a vendor are the customer orders that contain its items.
 - "assumptions": other things you took for granted, in short plain sentences without table or column names.
 - "entity_columns" are the output columns that say which item a row is about (customer ID, name, month).
   "value_columns" are the figures. Use the exact output names of your SQL. Every SQL column is in one of the two lists.
@@ -113,26 +130,38 @@ class TermStatus(BaseModel):
     quote: str
 
 
+class Check(BaseModel):
+    read_as: str = Field(min_length=1)
+    could_also_mean: str
+    settled_by: str
+
+
 class Checks(BaseModel):
-    """The plausible meanings of each kind, listed before deciding. Having to consider every kind misses fewer."""
-    metric: list[str]
-    ranking: list[str]
-    time_range: list[str]
-    date_column: list[str]
-    entity: list[str]
-    value: list[str]
-    grouping: list[str]
-    threshold: list[str]
-    reference: list[str]
+    """What each side of the question could also mean, written down before deciding."""
+    metric: Check
+    ranking: Check
+    time_range: Check
+    date_column: Check
+    entity: Check
+    value: Check
+    grouping: Check
+    threshold: Check
+    reference: Check
+
+
+class Need(BaseModel):
+    fact: str
+    held_in: str = Field(description='table.column, or "not recorded"')
 
 
 class Analysis(BaseModel):
+    data_needed: list[Need] = Field(min_length=1)
     checks: Checks
     status: Literal["clear", "ambiguous", "unanswerable"]
     answer_focus: Literal["entities", "values"]
     ranking: bool
     open_points: list[OpenPoint]
-    interpretations: list[Interpretation] = Field(max_length=MAX_INTERPRETATIONS)
+    interpretations: list[Interpretation]
     glossary_terms: list[TermStatus]
     missing: str = Field(description="What the data lacks, or an empty string")
     closest_question: str = Field(description="A question the data can answer, or an empty string")
@@ -144,6 +173,11 @@ class Analysis(BaseModel):
         if self.status != "unanswerable" and not self.interpretations:
             raise ValueError(f"status is {self.status} but there is no interpretation")
         return self
+
+
+class AnalysisReply(Analysis):
+    """What the LLM may send. The engine can add readings of its own later."""
+    interpretations: list[Interpretation] = Field(max_length=MAX_INTERPRETATIONS)
 
 
 class RepairedQuery(BaseModel):
@@ -158,6 +192,7 @@ class Repair(BaseModel):
 class Settled(BaseModel):
     """A choice the user made, or declined to make."""
     about: str
+    kind: str = ""  # the kind of open point, such as "threshold"
     question: str
     answer: str
     value: str | None = None  # the chosen value, when an option was clicked
@@ -179,7 +214,7 @@ def analyse(question: str, history: list[PastQuestion], settled: list[Settled], 
             client: LlmClient, previous: Interpretation | None = None) -> tuple[Analysis, list[Reply]]:
     """`previous` is the reading that was on the table when the user answered a clarification."""
     message = _message(question, history, settled, findings, previous)
-    return client.generate(INSTRUCTIONS + business_context(), json.dumps(message, ensure_ascii=False), Analysis)
+    return client.generate(INSTRUCTIONS + business_context(), json.dumps(message, ensure_ascii=False), AnalysisReply)
 
 
 def repair(question: str, failed: dict[int, tuple[Interpretation, str]],
@@ -200,7 +235,7 @@ what which who how many much show list give tell get find total number count cus
 sellers product products item items order orders category categories company business please current currently now""".split())
 
 
-def _words(text: str) -> list[str]:
+def words_of(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower())
 
 
@@ -209,10 +244,10 @@ def is_resolved(term: str, phrase: str, analysis: Analysis, said: list[str]) -> 
     status = next((t for t in analysis.glossary_terms if t.term == term), None)
     if status is None or status.status != "resolved":
         return False
-    quote = _words(status.quote)
+    quote = words_of(status.quote)
     joined = f" {' '.join(quote)} "
-    really_said = bool(quote) and any(joined in f" {' '.join(_words(text))} " for text in said)
-    return really_said and bool(set(quote) - set(_words(phrase)) - NEUTRAL_WORDS)
+    really_said = bool(quote) and any(joined in f" {' '.join(words_of(text))} " for text in said)
+    return really_said and bool(set(quote) - set(words_of(phrase)) - NEUTRAL_WORDS)
 
 
 # Texts written by the LLM that are shown on buttons

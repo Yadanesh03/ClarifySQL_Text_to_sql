@@ -1,4 +1,4 @@
-"""The benchmark: run systems A, B and C on the frozen test split, then write results.json and report.md.
+"""The benchmark: run systems A, B and C on the newest frozen test split, then write results.json and report.md.
 
 Usage (from backend/):
   python -m benchmark.run --dry-run          estimate calls, tokens and time; sends nothing
@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
-from app.benchmark_results import RESULTS_DIR, BenchmarkResults
+from app.benchmark_results import RESULTS_DIR, TEST_SPLITS, BenchmarkResults
 from app.cli import print_quota, set_up
 from app.config import ROOT
 from app.llm.client import LlmClient, create_client
@@ -28,7 +28,7 @@ from app.llm.errors import LlmError, LlmUnavailable, QuotaExhausted
 from benchmark.dataset import DATA_DIR, Question, checksum, load
 from benchmark.metrics import differences, system_result
 from benchmark.records import Record, make_record
-from benchmark.report import LIMITATIONS, write_report
+from benchmark.report import HISTORY, LIMITATIONS, NEVER_ASKED, write_report
 from benchmark.run_dev import WORKERS, estimate
 from benchmark.systems import SYSTEMS, gold_rows, run_system
 
@@ -128,11 +128,12 @@ def run_questions(jobs: list[tuple[str, Question]], client: LlmClient, folder: P
 def publish(folder: Path, run: dict, questions: list[Question], records: dict[Key, Record]) -> BenchmarkResults:
     systems = [s for s in SYSTEMS if all((s, q.id) in records for q in questions)]
     used = {(s, q.id): records[s, q.id] for s in systems for q in questions}
+    silent = [NEVER_ASKED.format(system=s) for s in systems if s != "A" and not any(used[s, q.id].asked for q in questions)]
     results = BenchmarkResults(
-        model=run["model"], finished_at=max(r.finished_at for r in used.values())[:10], git_commit=run["git_commit"],
+        split=run["split"], model=run["model"], finished_at=max(r.finished_at for r in used.values())[:10], git_commit=run["git_commit"],
         prompt_version=run["prompt_version"], questions=dict(Counter(q.type for q in questions)),
         systems={s: system_result(s, [(q, used[s, q.id]) for q in questions]) for s in systems},
-        differences=differences(questions, used, systems), limitations=LIMITATIONS)
+        differences=differences(questions, used, systems), limitations=LIMITATIONS + [HISTORY[run["split"]]] + silent)
     (folder / "results.json").write_text(results.model_dump_json(indent=1) + "\n", encoding="utf-8")
     (folder / "report.md").write_text(write_report(results, questions, used), encoding="utf-8")
     return results
@@ -142,7 +143,7 @@ def run_benchmark(split: str, systems: list[str], client: LlmClient, folder: Pat
     questions, records = load(split), read_records(folder)
     jobs = [(s, q) for q in questions for s in systems if (s, q.id) not in records]
     # Only finished runs may be reported from a changed working tree: that sends nothing.
-    commit = committed_state() if jobs and split == "test" else git("rev-parse", "HEAD")
+    commit = committed_state() if jobs and split in TEST_SPLITS else git("rev-parse", "HEAD")
     run = open_run(folder, {"model": client.model, "split": split, "prompt_version": prompt_version(),
                             "dataset_checksum": checksum(DATA_DIR / f"{split}.json")}, commit)
     if jobs:
@@ -167,7 +168,7 @@ def run_benchmark(split: str, systems: list[str], client: LlmClient, folder: Pat
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--split", choices=["test", "dev"], default="test")
+    parser.add_argument("--split", choices=[*TEST_SPLITS, "dev"], default=TEST_SPLITS[-1])
     parser.add_argument("--systems", default="A,B,C")
     parser.add_argument("--model")
     parser.add_argument("--dry-run", action="store_true")
@@ -178,7 +179,7 @@ def main() -> int:
         parser.error(f"unknown system {', '.join(sorted(unknown))}")
     try:
         client = create_client(args.model)
-        base = RESULTS_DIR if args.split == "test" else ROOT / ".cache" / "benchmark-dev"
+        base = RESULTS_DIR / args.split if args.split in TEST_SPLITS else ROOT / ".cache" / "benchmark-dev"
         code = estimate(systems, client) if args.dry_run else run_benchmark(args.split, systems, client, base / client.model)
     except (LlmError, NotReady) as error:
         print(error, file=sys.stderr)

@@ -127,9 +127,15 @@ def extract_json(text: str) -> str:
     return text[start:end + 1] if 0 <= start < end else text
 
 
+def fingerprint(key: str) -> str:
+    """Tells keys apart in the request log without revealing them."""
+    return hashlib.sha256(key.encode()).hexdigest()[:8]
+
+
 def create_client(model: str | None = None) -> LlmClient:
     key = get_secrets().gemini_api_key
     if not key or not key.get_secret_value():
         raise LlmRequestError("No Gemini key found. Set GEMINI_API_KEY in .env.")
     config = get_config().llm
-    return LlmClient(GeminiTransport(key.get_secret_value(), config.timeout_s), Store(STORE_PATH), config, model)
+    store = Store(STORE_PATH, account=fingerprint(key.get_secret_value()))
+    return LlmClient(GeminiTransport(key.get_secret_value(), config.timeout_s), store, config, model)

@@ -1,0 +1,8 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "split": "test",
+ "prompt_version": "f74aed95e9e5",
+ "dataset_checksum": "6fde8a2d28d5a2f8b3a6316798b0a7cc11bb8d24845fe2abb67f9fde31c2143d",
+ "git_commit": "619826ca4fad6d22cab81e9d617e5facd7cc7880",
+ "started_at": "2026-12-25T23:45:50"
+}

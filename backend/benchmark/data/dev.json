@@ -217,5 +217,571 @@
     "question": "Please mark all orders whose shipment got lost as cancelled",
     "difficulty": "easy",
     "missing": "This is a request to change data, not a question; the system can only read data."
+  },
+  {
+    "id": "dev-016",
+    "type": "clear",
+    "question": "Which states are our vendors based in? Include inactive vendors, and list each state once.",
+    "difficulty": "easy",
+    "meanings": [
+      {
+        "intent": "The distinct list of states in which vendors are based, counting active and inactive vendors.",
+        "sql": "SELECT DISTINCT state FROM vendors",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-017",
+    "type": "clear",
+    "question": "What's the longest lead time any vendor has quoted us, in days?",
+    "difficulty": "easy",
+    "meanings": [
+      {
+        "intent": "One number: the highest delivery lead time in days over all vendor and product combinations.",
+        "sql": "SELECT max(lead_time_days) AS longest_lead_time_days FROM vendor_products",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-018",
+    "type": "clear",
+    "question": "list the subcategories under Home and Kitchen",
+    "difficulty": "easy",
+    "meanings": [
+      {
+        "intent": "The names of all subcategories whose parent is the top-level category Home and Kitchen.",
+        "sql": "SELECT sub.name\nFROM categories sub\nJOIN categories top ON top.category_id = sub.parent_category_id\nWHERE top.name = 'Home and Kitchen'\n  AND top.parent_category_id IS NULL",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-019",
+    "type": "clear",
+    "question": "money refunded because the order was cancelled, split by payment method, for payments made in 2025",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "For each payment method, the total rupee amount of customer payments made between 2025-01-01 and 2025-12-31 that were later refunded because the order was cancelled; refunds for returned items are not included.",
+        "sql": "SELECT method, sum(amount) AS refunded_amount\nFROM payments\nWHERE status = 'refunded'\n  AND payment_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\nGROUP BY method",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-020",
+    "type": "clear",
+    "question": "For purchase orders sent between January and March 2026 that have already been received, how many units went to each warehouse?",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "For each warehouse, the total units on purchase orders sent between 2026-01-01 and 2026-03-31 whose status is received.",
+        "sql": "SELECT w.name, coalesce(sum(r.quantity), 0) AS units\nFROM warehouses w\nLEFT JOIN (\n    SELECT po.warehouse_id, poi.quantity\n    FROM purchase_orders po\n    JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id\n    WHERE po.status = 'received'\n      AND po.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-03-31'\n) r ON r.warehouse_id = w.warehouse_id\nGROUP BY w.warehouse_id, w.name",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-021",
+    "type": "clear",
+    "question": "Listed Audio products that don't have a single review yet",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "The names of products in the subcategory Audio that are still listed and have never received any review.",
+        "sql": "SELECT p.name\nFROM products p\nJOIN categories c ON c.category_id = p.category_id\nWHERE c.name = 'Audio'\n  AND p.is_active\n  AND NOT EXISTS (\n      SELECT 1\n      FROM order_items oi\n      JOIN reviews r ON r.order_item_id = oi.order_item_id\n      WHERE oi.product_id = p.product_id\n  )",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-022",
+    "type": "clear",
+    "question": "What percentage of all customer orders placed in 2025 were cancelled? One overall figure.",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "One percentage: cancelled orders divided by all orders, by number of orders, for orders placed between 2025-01-01 and 2025-12-31.",
+        "sql": "SELECT 100.0 * count(*) FILTER (WHERE status = 'cancelled') / count(*) AS cancelled_percent\nFROM orders\nWHERE order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-023",
+    "type": "clear",
+    "question": "How many products are in stock at every single one of our warehouses right now?",
+    "difficulty": "medium",
+    "meanings": [
+      {
+        "intent": "One number: products, listed or not, that currently have more than zero units in each of the warehouses.",
+        "sql": "SELECT count(*) AS products\nFROM (\n    SELECT product_id\n    FROM inventory\n    WHERE quantity_on_hand > 0\n    GROUP BY product_id\n    HAVING count(*) = (SELECT count(*) FROM warehouses)\n) everywhere",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-024",
+    "type": "clear",
+    "question": "For each top-level category, which subcategory had the highest sales in 2025 and how much was it? Sales after discounts, by order date, no cancelled orders, refunds not deducted.",
+    "difficulty": "hard",
+    "meanings": [
+      {
+        "intent": "For each top-level category, the one subcategory with the highest sales and that amount, where sales are after discounts for orders placed between 2025-01-01 and 2025-12-31, excluding cancelled orders and not deducting refunds.",
+        "sql": "WITH sales AS (\n    SELECT top.name AS category, sub.name AS subcategory,\n           sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales\n    FROM orders o\n    JOIN order_items oi ON oi.order_id = o.order_id\n    JOIN products p ON p.product_id = oi.product_id\n    JOIN categories sub ON sub.category_id = p.category_id\n    JOIN categories top ON top.category_id = sub.parent_category_id\n    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n      AND o.status <> 'cancelled'\n    GROUP BY top.name, sub.name\n), ranked AS (\n    SELECT category, subcategory, sales,\n           rank() OVER (PARTITION BY category ORDER BY sales DESC) AS place\n    FROM sales\n)\nSELECT category, subcategory, sales\nFROM ranked\nWHERE place = 1",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-025",
+    "type": "clear",
+    "question": "cod vs prepaid: out of delivered orders placed in 2025, what % had at least one return request in each group? any return outcome counts",
+    "difficulty": "hard",
+    "meanings": [
+      {
+        "intent": "Two percentages, one for orders whose successful payment was cash on delivery and one for orders whose successful payment used any other method: delivered orders placed between 2025-01-01 and 2025-12-31 with at least one return request of any status, divided by all such delivered orders in the group.",
+        "sql": "WITH delivered AS (\n    SELECT DISTINCT o.order_id,\n           CASE WHEN pay.method = 'cod' THEN 'cod' ELSE 'prepaid' END AS payment_group\n    FROM orders o\n    JOIN payments pay ON pay.order_id = o.order_id AND pay.status = 'success'\n    WHERE o.status = 'delivered'\n      AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n)\nSELECT d.payment_group,\n       100.0 * count(*) FILTER (WHERE EXISTS (\n           SELECT 1\n           FROM order_items oi\n           JOIN returns r ON r.order_item_id = oi.order_item_id\n           WHERE oi.order_id = d.order_id\n       )) / count(*) AS return_percent\nFROM delivered d\nGROUP BY d.payment_group",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-026",
+    "type": "clear",
+    "question": "Number of orders dispatched by each warehouse in Apr-Jun 2026 against Apr-Jun 2025, with the % change. Go by dispatch date.",
+    "difficulty": "hard",
+    "meanings": [
+      {
+        "intent": "For each warehouse, the number of customer orders dispatched between 2025-04-01 and 2025-06-30, the number dispatched between 2026-04-01 and 2026-06-30, and the percentage change from the first to the second.",
+        "sql": "WITH dispatched AS (\n    SELECT w.name,\n           count(s.shipment_id) FILTER (\n               WHERE s.shipped_date BETWEEN DATE '2025-04-01' AND DATE '2025-06-30') AS orders_2025,\n           count(s.shipment_id) FILTER (\n               WHERE s.shipped_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30') AS orders_2026\n    FROM warehouses w\n    LEFT JOIN shipments s ON s.warehouse_id = w.warehouse_id\n    GROUP BY w.warehouse_id, w.name\n)\nSELECT name, orders_2025, orders_2026,\n       100.0 * (orders_2026 - orders_2025) / nullif(orders_2025, 0) AS percent_change\nFROM dispatched",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-027",
+    "type": "clear",
+    "question": "Best sales day of each month, Jan to June 2026 - date and amount. By order date, after discounts, cancelled orders excluded, refunds not deducted.",
+    "difficulty": "hard",
+    "meanings": [
+      {
+        "intent": "For each month from January to June 2026, the single order date with the highest total sales and that amount, where sales are after discounts, excluding cancelled orders and not deducting refunds.",
+        "sql": "WITH daily AS (\n    SELECT o.order_date, sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales\n    FROM orders o\n    JOIN order_items oi ON oi.order_id = o.order_id\n    WHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'\n      AND o.status <> 'cancelled'\n    GROUP BY o.order_date\n), ranked AS (\n    SELECT order_date, sales,\n           rank() OVER (PARTITION BY date_trunc('month', order_date) ORDER BY sales DESC) AS place\n    FROM daily\n)\nSELECT order_date, sales\nFROM ranked\nWHERE place = 1",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-028",
+    "type": "ambiguous",
+    "question": "How much Laptops stock are we sitting on across all warehouses?",
+    "difficulty": "easy",
+    "ambiguity_type": "metric_definition",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The total number of units of Laptops products in stock today over all warehouses, whether or not the product is still listed.",
+        "sql": "SELECT sum(i.quantity_on_hand) AS units\nFROM inventory i\nJOIN products p ON p.product_id = i.product_id\nJOIN categories c ON c.category_id = p.category_id\nWHERE c.name = 'Laptops'",
+        "ordered": false
+      },
+      {
+        "intent": "The total rupee value of Laptops products in stock today over all warehouses, taking units in stock times the current catalogue price, whether or not the product is still listed.",
+        "sql": "SELECT sum(i.quantity_on_hand * p.list_price) AS stock_value\nFROM inventory i\nJOIN products p ON p.product_id = i.product_id\nJOIN categories c ON c.category_id = p.category_id\nWHERE c.name = 'Laptops'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-029",
+    "type": "ambiguous",
+    "question": "What was our payment failure rate on orders placed from January to June 2026? Include cancelled orders.",
+    "difficulty": "medium",
+    "ambiguity_type": "metric_definition",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "Failed payment attempts as a percentage of all payment attempts of any method and status, for orders placed between 2026-01-01 and 2026-06-30, cancelled orders included.",
+        "sql": "SELECT 100.0 * count(*) FILTER (WHERE pay.status = 'failed') / count(*) AS failed_percent\nFROM payments pay\nJOIN orders o ON o.order_id = pay.order_id\nWHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'",
+        "ordered": false
+      },
+      {
+        "intent": "Orders with at least one failed payment attempt as a percentage of all orders placed between 2026-01-01 and 2026-06-30, cancelled orders included.",
+        "sql": "SELECT 100.0 * count(*) FILTER (WHERE EXISTS (\n           SELECT 1\n           FROM payments pay\n           WHERE pay.order_id = o.order_id\n             AND pay.status = 'failed'\n       )) / count(*) AS orders_with_failure_percent\nFROM orders o\nWHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-030",
+    "type": "ambiguous",
+    "question": "busiest warehouse for customer orders in may 2026, by dispatch date?",
+    "difficulty": "medium",
+    "ambiguity_type": "ranking_criterion",
+    "glossary_covered": true,
+    "meanings": [
+      {
+        "intent": "The warehouse that dispatched the most customer orders between 2026-05-01 and 2026-05-31, with the number of orders.",
+        "sql": "SELECT w.name\nFROM shipments s\nJOIN warehouses w ON w.warehouse_id = s.warehouse_id\nWHERE s.shipped_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'\nGROUP BY w.warehouse_id, w.name\nORDER BY count(*) DESC\nLIMIT 1",
+        "ordered": false
+      },
+      {
+        "intent": "The warehouse that dispatched the most units in customer orders between 2026-05-01 and 2026-05-31, with the number of units.",
+        "sql": "SELECT w.name\nFROM shipments s\nJOIN order_items oi ON oi.order_id = s.order_id\nJOIN warehouses w ON w.warehouse_id = s.warehouse_id\nWHERE s.shipped_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'\nGROUP BY w.warehouse_id, w.name\nORDER BY sum(oi.quantity) DESC\nLIMIT 1",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-031",
+    "type": "ambiguous",
+    "question": "Which 5 products have the best reviews so far? Only consider products with at least 5 reviews.",
+    "difficulty": "hard",
+    "ambiguity_type": "ranking_criterion",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The 5 products with the highest average star rating over all reviews ever written, among products with at least 5 reviews, with that average; equal averages are ordered by more reviews first.",
+        "sql": "SELECT p.name\nFROM reviews r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN products p ON p.product_id = oi.product_id\nGROUP BY p.product_id, p.name\nHAVING count(*) >= 5\nORDER BY avg(r.rating) DESC, count(*) DESC\nLIMIT 5",
+        "ordered": false
+      },
+      {
+        "intent": "The 5 products with the largest number of 5-star reviews over all reviews ever written, among products with at least 5 reviews, with that number.",
+        "sql": "SELECT p.name\nFROM reviews r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN products p ON p.product_id = oi.product_id\nGROUP BY p.product_id, p.name\nHAVING count(*) >= 5\nORDER BY count(*) FILTER (WHERE r.rating = 5) DESC\nLIMIT 5",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-032",
+    "type": "ambiguous",
+    "question": "units of Gym and Yoga stuff sold last year? cancelled orders out, ignore returns",
+    "difficulty": "easy",
+    "ambiguity_type": "time_range",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The total units of Gym and Yoga products in orders placed in calendar year 2025 (2025-01-01 to 2025-12-31), excluding cancelled orders and not subtracting returns.",
+        "sql": "SELECT sum(oi.quantity) AS units\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nJOIN products p ON p.product_id = oi.product_id\nJOIN categories c ON c.category_id = p.category_id\nWHERE c.name = 'Gym and Yoga'\n  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n  AND o.status <> 'cancelled'",
+        "ordered": false
+      },
+      {
+        "intent": "The total units of Gym and Yoga products in orders placed in the last financial year (2025-04-01 to 2026-03-31), excluding cancelled orders and not subtracting returns.",
+        "sql": "SELECT sum(oi.quantity) AS units\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nJOIN products p ON p.product_id = oi.product_id\nJOIN categories c ON c.category_id = p.category_id\nWHERE c.name = 'Gym and Yoga'\n  AND o.order_date BETWEEN DATE '2025-04-01' AND DATE '2026-03-31'\n  AND o.status <> 'cancelled'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-033",
+    "type": "ambiguous",
+    "question": "How many customers signed up in the last quarter?",
+    "difficulty": "easy",
+    "ambiguity_type": "time_range",
+    "glossary_covered": true,
+    "meanings": [
+      {
+        "intent": "The number of customers who signed up in the calendar quarter before the current one, 2026-01-01 to 2026-03-31.",
+        "sql": "SELECT count(*) AS signups\nFROM customers\nWHERE signup_date BETWEEN DATE '2026-01-01' AND DATE '2026-03-31'",
+        "ordered": false
+      },
+      {
+        "intent": "The number of customers who signed up in the latest three months, the quarter that ends today, 2026-04-01 to 2026-06-30.",
+        "sql": "SELECT count(*) AS signups\nFROM customers\nWHERE signup_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-034",
+    "type": "ambiguous",
+    "question": "how many reviews did we get this week",
+    "difficulty": "easy",
+    "ambiguity_type": "time_range",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of reviews written in the current calendar week, Monday 2026-06-29 to today, 2026-06-30.",
+        "sql": "SELECT count(*) AS reviews\nFROM reviews\nWHERE review_date BETWEEN DATE '2026-06-29' AND DATE '2026-06-30'",
+        "ordered": false
+      },
+      {
+        "intent": "The number of reviews written in the last seven days including today, 2026-06-24 to 2026-06-30.",
+        "sql": "SELECT count(*) AS reviews\nFROM reviews\nWHERE review_date BETWEEN DATE '2026-06-24' AND DATE '2026-06-30'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-035",
+    "type": "ambiguous",
+    "question": "How much did we refund on returned items for December 2025?",
+    "difficulty": "medium",
+    "ambiguity_type": "date_column",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The total amount refunded on returns that customers requested between 2025-12-01 and 2025-12-31, whenever the item was ordered.",
+        "sql": "SELECT sum(refund_amount) AS refunded\nFROM returns\nWHERE status = 'refunded'\n  AND return_date BETWEEN DATE '2025-12-01' AND DATE '2025-12-31'",
+        "ordered": false
+      },
+      {
+        "intent": "The total amount refunded on returned items that belong to orders placed between 2025-12-01 and 2025-12-31, whenever the return was requested.",
+        "sql": "SELECT sum(r.refund_amount) AS refunded\nFROM returns r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN orders o ON o.order_id = oi.order_id\nWHERE r.status = 'refunded'\n  AND o.order_date BETWEEN DATE '2025-12-01' AND DATE '2025-12-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-036",
+    "type": "ambiguous",
+    "question": "number of inactive accounts right now?",
+    "difficulty": "easy",
+    "ambiguity_type": "entity_or_table",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of customers whose account status is inactive today (blocked customers not counted).",
+        "sql": "SELECT count(*) AS customers FROM customers WHERE account_status = 'inactive'",
+        "ordered": false
+      },
+      {
+        "intent": "The number of vendors whose account status is inactive today.",
+        "sql": "SELECT count(*) AS vendors FROM vendors WHERE status = 'inactive'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-037",
+    "type": "ambiguous",
+    "question": "how many Gupta orders in 2025? not counting cancelled",
+    "difficulty": "medium",
+    "ambiguity_type": "value_match",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of orders placed between 2025-01-01 and 2025-12-31 by customers with the surname Gupta, excluding cancelled orders.",
+        "sql": "SELECT count(*) AS orders\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE c.last_name = 'Gupta'\n  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n  AND o.status <> 'cancelled'",
+        "ordered": false
+      },
+      {
+        "intent": "The number of orders placed between 2025-01-01 and 2025-12-31 that contain at least one item supplied by a vendor with Gupta in its name, excluding cancelled orders.",
+        "sql": "SELECT count(DISTINCT o.order_id) AS orders\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nJOIN vendors v ON v.vendor_id = oi.vendor_id\nWHERE v.name ILIKE '%Gupta%'\n  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n  AND o.status <> 'cancelled'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-038",
+    "type": "ambiguous",
+    "question": "How many Bengaluru parcels were dispatched in March 2026?",
+    "difficulty": "medium",
+    "ambiguity_type": "value_match",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of customer orders dispatched between 2026-03-01 and 2026-03-31 to a delivery address in Bengaluru, from any warehouse.",
+        "sql": "SELECT count(*) AS orders\nFROM shipments s\nJOIN orders o ON o.order_id = s.order_id\nJOIN addresses a ON a.address_id = o.shipping_address_id\nWHERE a.city = 'Bengaluru'\n  AND s.shipped_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'",
+        "ordered": false
+      },
+      {
+        "intent": "The number of customer orders dispatched between 2026-03-01 and 2026-03-31 from a warehouse located in Bengaluru, to any address.",
+        "sql": "SELECT count(*) AS orders\nFROM shipments s\nJOIN warehouses w ON w.warehouse_id = s.warehouse_id\nWHERE w.city = 'Bengaluru'\n  AND s.shipped_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-039",
+    "type": "ambiguous",
+    "question": "Which category had the worst average rating in reviews written in 2025?",
+    "difficulty": "medium",
+    "ambiguity_type": "grouping_level",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The top-level category with the lowest average star rating over reviews written between 2025-01-01 and 2025-12-31, with that average.",
+        "sql": "SELECT top.name\nFROM reviews r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN products p ON p.product_id = oi.product_id\nJOIN categories sub ON sub.category_id = p.category_id\nJOIN categories top ON top.category_id = sub.parent_category_id\nWHERE r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\nGROUP BY top.category_id, top.name\nORDER BY avg(r.rating)\nLIMIT 1",
+        "ordered": false
+      },
+      {
+        "intent": "The subcategory with the lowest average star rating over reviews written between 2025-01-01 and 2025-12-31, with that average.",
+        "sql": "SELECT sub.name\nFROM reviews r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN products p ON p.product_id = oi.product_id\nJOIN categories sub ON sub.category_id = p.category_id\nWHERE r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\nGROUP BY sub.category_id, sub.name\nORDER BY avg(r.rating)\nLIMIT 1",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-040",
+    "type": "ambiguous",
+    "question": "How many items have dropped to their reorder level or below? Only count what's still listed.",
+    "difficulty": "hard",
+    "ambiguity_type": "grouping_level",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of different products, among those still listed, whose stock today is at or below the reorder level in at least one warehouse, counting each product once.",
+        "sql": "SELECT count(DISTINCT i.product_id) AS products\nFROM inventory i\nJOIN products p ON p.product_id = i.product_id\nWHERE p.is_active\n  AND i.quantity_on_hand <= i.reorder_level",
+        "ordered": false
+      },
+      {
+        "intent": "The number of product and warehouse combinations, among products still listed, where the stock today is at or below that warehouse's reorder level, so a product is counted once for each warehouse where it is low.",
+        "sql": "SELECT count(*) AS product_warehouse_pairs\nFROM inventory i\nJOIN products p ON p.product_id = i.product_id\nWHERE p.is_active\n  AND i.quantity_on_hand <= i.reorder_level",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-041",
+    "type": "ambiguous",
+    "question": "avg units in stock per Cookware product today, listed or not",
+    "difficulty": "medium",
+    "ambiguity_type": "grouping_level",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The average over Cookware products, listed or not, of their total units in stock today added up over all warehouses, taking products that have a stock record.",
+        "sql": "SELECT avg(units) AS average_units\nFROM (\n    SELECT i.product_id, sum(i.quantity_on_hand) AS units\n    FROM inventory i\n    JOIN products p ON p.product_id = i.product_id\n    JOIN categories c ON c.category_id = p.category_id\n    WHERE c.name = 'Cookware'\n    GROUP BY i.product_id\n) per_product",
+        "ordered": false
+      },
+      {
+        "intent": "The average units in stock today per Cookware product per warehouse, that is over every product and warehouse combination with a stock record, whether or not the product is listed.",
+        "sql": "SELECT avg(i.quantity_on_hand) AS average_units\nFROM inventory i\nJOIN products p ON p.product_id = i.product_id\nJOIN categories c ON c.category_id = p.category_id\nWHERE c.name = 'Cookware'",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-042",
+    "type": "ambiguous",
+    "question": "Which vendors have poor ratings? Average of all their reviews so far, only vendors with at least 10 reviews.",
+    "difficulty": "medium",
+    "ambiguity_type": "vague_threshold",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The names and average ratings of vendors with at least 10 reviews whose average star rating over all reviews ever written is below 3.5.",
+        "sql": "SELECT v.name\nFROM reviews r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN vendors v ON v.vendor_id = oi.vendor_id\nGROUP BY v.vendor_id, v.name\nHAVING count(*) >= 10\n   AND avg(r.rating) < 3.5",
+        "ordered": false
+      },
+      {
+        "intent": "The names and average ratings of vendors with at least 10 reviews whose average star rating over all reviews ever written is below 4.0.",
+        "sql": "SELECT v.name\nFROM reviews r\nJOIN order_items oi ON oi.order_item_id = r.order_item_id\nJOIN vendors v ON v.vendor_id = oi.vendor_id\nGROUP BY v.vendor_id, v.name\nHAVING count(*) >= 10\n   AND avg(r.rating) < 4.0",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-043",
+    "type": "ambiguous",
+    "question": "How many premium-priced products do we have listed right now?",
+    "difficulty": "easy",
+    "ambiguity_type": "vague_threshold",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of products still listed whose current catalogue price is above 10,000 rupees.",
+        "sql": "SELECT count(*) AS products FROM products WHERE is_active AND list_price > 10000",
+        "ordered": false
+      },
+      {
+        "intent": "The number of products still listed whose current catalogue price is above 25,000 rupees.",
+        "sql": "SELECT count(*) AS products FROM products WHERE is_active AND list_price > 25000",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-044",
+    "type": "ambiguous",
+    "question": "How many bulk orders did business customers place in 2025? Leave out cancelled ones.",
+    "difficulty": "hard",
+    "ambiguity_type": "vague_threshold",
+    "glossary_covered": false,
+    "meanings": [
+      {
+        "intent": "The number of orders placed by business-type customers between 2025-01-01 and 2025-12-31 with 10 or more units in total over all products, excluding cancelled orders.",
+        "sql": "SELECT count(*) AS bulk_orders\nFROM (\n    SELECT o.order_id\n    FROM orders o\n    JOIN customers c ON c.customer_id = o.customer_id\n    JOIN order_items oi ON oi.order_id = o.order_id\n    WHERE c.customer_type = 'business'\n      AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n      AND o.status <> 'cancelled'\n    GROUP BY o.order_id\n    HAVING sum(oi.quantity) >= 10\n) bulk",
+        "ordered": false
+      },
+      {
+        "intent": "The number of orders placed by business-type customers between 2025-01-01 and 2025-12-31 with 5 or more units of a single product, excluding cancelled orders.",
+        "sql": "SELECT count(DISTINCT order_id) AS bulk_orders\nFROM (\n    SELECT o.order_id, oi.product_id\n    FROM orders o\n    JOIN customers c ON c.customer_id = o.customer_id\n    JOIN order_items oi ON oi.order_id = o.order_id\n    WHERE c.customer_type = 'business'\n      AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'\n      AND o.status <> 'cancelled'\n    GROUP BY o.order_id, oi.product_id\n    HAVING sum(oi.quantity) >= 5\n) bulk_lines",
+        "ordered": false
+      }
+    ]
+  },
+  {
+    "id": "dev-045",
+    "type": "unanswerable",
+    "question": "push the due date by one week on all purchase orders still waiting for stock",
+    "difficulty": "easy",
+    "missing": "This is a request to change data; the assistant can only read it."
+  },
+  {
+    "id": "dev-046",
+    "type": "unanswerable",
+    "question": "On average, how many days after ordering do customers cancel?",
+    "difficulty": "medium",
+    "missing": "The date of cancellation is not recorded, only that an order is cancelled."
+  },
+  {
+    "id": "dev-047",
+    "type": "unanswerable",
+    "question": "which shoe size do we sell the most of?",
+    "difficulty": "medium",
+    "missing": "Sizes or product variants are not recorded."
+  },
+  {
+    "id": "dev-048",
+    "type": "unanswerable",
+    "question": "Which vendors haven't given us their GSTIN yet?",
+    "difficulty": "easy",
+    "missing": "Tax registration numbers or vendor documents are not recorded."
+  },
+  {
+    "id": "dev-049",
+    "type": "unanswerable",
+    "question": "how many customers got blocked in june 2026",
+    "difficulty": "easy",
+    "missing": "The date an account was blocked is not recorded, only the current account status."
+  },
+  {
+    "id": "dev-050",
+    "type": "unanswerable",
+    "question": "How many of the customers who signed up in 2026 came through a referral?",
+    "difficulty": "medium",
+    "missing": "How a customer found the marketplace (referral, ad, other channel) is not recorded."
+  },
+  {
+    "id": "dev-051",
+    "type": "unanswerable",
+    "question": "orders from the app vs the website, jan to june 2026",
+    "difficulty": "medium",
+    "missing": "The channel an order was placed through is not recorded."
+  },
+  {
+    "id": "dev-052",
+    "type": "unanswerable",
+    "question": "How many returns in 2025 were settled with an exchange instead of money back?",
+    "difficulty": "medium",
+    "missing": "Exchanges or replacements are not recorded; a return is only requested, refunded or rejected."
+  },
+  {
+    "id": "dev-053",
+    "type": "unanswerable",
+    "question": "How many units did we move from one warehouse to another in May 2026?",
+    "difficulty": "medium",
+    "missing": "Stock transfers between warehouses are not recorded."
+  },
+  {
+    "id": "dev-054",
+    "type": "unanswerable",
+    "question": "Which Kitchen Appliances come with a warranty of 2 years or more?",
+    "difficulty": "medium",
+    "missing": "Warranty terms are not recorded."
   }
 ]

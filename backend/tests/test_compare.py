@@ -97,9 +97,10 @@ def test_number_is_not_text():
     assert outcome([(5,)], [("5",)]) == (False, False)
 
 
-def test_text_ignores_outer_spaces_but_not_case():
+def test_text_ignores_outer_spaces_and_capital_letters():
     assert outcome([("Mumbai",)], [("Mumbai ",)]) == (True, True)
-    assert outcome([("Mumbai",)], [("mumbai",)]) == (False, False)
+    assert outcome([("cod", 24.3), ("prepaid", 23.8)], [("Prepaid", 23.8), ("COD", 24.3)]) == (True, True)
+    assert outcome([("cod",)], [("card",)]) == (False, False)
 
 
 def test_midnight_timestamp_equals_date():

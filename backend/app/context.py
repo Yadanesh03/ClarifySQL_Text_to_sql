@@ -115,6 +115,9 @@ SQL RULES
 - Write dates as literals such as DATE '{today.isoformat()}'. now(), CURRENT_DATE and similar are blocked.
 - Use common aggregate, window, text, numeric and date functions only.
 - Return only the columns the question asks for, with readable names. Add a LIMIT only if the question gives a number.
+- One overall figure ("how many", "what percentage") is one row. To count groups that meet a condition, put the GROUP BY and
+  HAVING in a subquery and count its rows outside. Add a breakdown only if the question asks for one.
+- Revenue, sales and spend on customer orders come from order_items, never from payment amounts.
 - Joining order_items to several child tables at once can count rows twice. Aggregate first when needed.
 
 DATABASE (amounts in INR; "->" marks a foreign key)

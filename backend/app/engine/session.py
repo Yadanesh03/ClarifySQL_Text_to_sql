@@ -9,6 +9,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
 from app.config import get_config, get_secrets
 from app.engine.answer import phrase_answer
@@ -102,7 +103,11 @@ class Sessions:
                 raise SessionError("Choose one option, type an answer, or ask for the best guess.")
             if reply.option_id is not None and reply.option_id not in options:
                 raise SessionError("That option does not belong to this question.")
-            state, step = self.engine.reply(TurnState.model_validate(row["state"]), reply)
+            try:
+                stored = TurnState.model_validate(row["state"])
+            except ValidationError as error:
+                raise ClarificationClosed("This question was asked before the app was updated. Please ask it again.") from error
+            state, step = self.engine.reply(stored, reply)
             answer = self._answer(row["question"], state, step)
             said = "Best guess" if reply.best_guess else reply.text or options[reply.option_id]
             conn.execute("UPDATE app.clarifications SET status = 'answered', reply = %s WHERE clarification_id = %s",

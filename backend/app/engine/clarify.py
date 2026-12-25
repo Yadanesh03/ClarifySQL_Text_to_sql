@@ -10,14 +10,17 @@ from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel
 
-from app.context import load_glossary
+from app.config import get_config
+from app.context import load_glossary, load_schema
 from app.engine.analysis import MAX_INTERPRETATIONS, Analysis, Settled, analyse, business_text, label_of, repair
 from app.engine.decide import READING, apply_policies, best_guess, decide
-from app.engine.linking import analyse_text
+from app.engine.doubts import add_readings, explore, find_doubts
+from app.engine.linking import Findings, analyse_text
 from app.engine.types import Clarification, Decision, Outcome, PastQuestion, Step, UserReply
 from app.llm.client import LlmClient
 from app.llm.errors import InvalidReply
 from app.sql.execute import QueryResult, SqlFailed, run_query
+from app.sql.validate import match_parts_of_names
 
 log = logging.getLogger(__name__)
 
@@ -59,13 +62,13 @@ class ClarifyingEngine:
         text = (reply.text or "").strip()
         if reply.best_guess:
             results = self._run(state, step)
-            state.settled.append(Settled(about=asked.about, question=asked.question, answer=UNSURE))
+            state.settled.append(Settled(about=asked.about, kind=self._kind_of(state, asked.about), question=asked.question, answer=UNSURE))
             return state, self._finish(state, step, best_guess(state.live, results, state.analysis), results,
                                        Decision(action="best_guess", reason="The user asked for the best guess."))
         if text and not NOT_SURE.fullmatch(text):
             option = next((o for o in asked.options if o.label.lower() == text.lower()), None)
             if option is None:
-                state.settled.append(Settled(about=asked.about, question=asked.question, answer=text))
+                state.settled.append(Settled(about=asked.about, kind=self._kind_of(state, asked.about), question=asked.question, answer=text))
                 step.decisions.append(Decision(action="analyse_again", reason="The user answered in their own words."))
                 return self._analyse(state, step)
             reply = UserReply(option_id=option.id)
@@ -77,7 +80,7 @@ class ClarifyingEngine:
         option = next((o for o in asked.options if o.id == option_id), None)
         if option is None:
             raise ValueError("That option does not belong to this clarification.")
-        state.settled.append(Settled(about=asked.about, question=asked.question, answer=option.label, value=option.id))
+        state.settled.append(Settled(about=asked.about, kind=self._kind_of(state, asked.about), question=asked.question, answer=option.label, value=option.id))
         if asked.about == READING:
             left = [int(option.id)]
         else:
@@ -95,7 +98,7 @@ class ClarifyingEngine:
         results = self._run(state, step)
         guess = best_guess(state.live, results, state.analysis)
         value = str(guess) if asked.about == READING else state.analysis.interpretations[guess].value_of(asked.about)
-        state.settled.append(Settled(about=asked.about, question=asked.question, answer=UNSURE, value=value))
+        state.settled.append(Settled(about=asked.about, kind=self._kind_of(state, asked.about), question=asked.question, answer=UNSURE, value=value))
         if asked.about == READING:
             state.live = [guess]
         elif value is not None:
@@ -113,14 +116,45 @@ class ClarifyingEngine:
         step.replies += replies
         state.model = replies[-1].model
         state.live = apply_policies(state.analysis, state.settled)
+        if state.analysis.status != "unanswerable" and state.rounds < get_config().clarification.max_rounds:
+            self._follow_up_doubts(state, step, findings)
+        for interpretation in state.analysis.interpretations:
+            interpretation.sql = match_parts_of_names(interpretation.sql, findings.parts_of_names(), load_schema())
         return self._decide(state, step, self._run(state, step))
 
-    def _decide(self, state: TurnState, step: Step, results: list[QueryResult | None]) -> tuple[TurnState, Step]:
+    def _follow_up_doubts(self, state: TurnState, step: Step, findings: Findings) -> None:
+        """Get a query for every meaning that the analysis calls possible but neither wrote down nor ruled out."""
+        doubts = find_doubts(state.analysis, state.live, findings, state.settled, state.question, self._said(state))
+        if not doubts:
+            return
+        reason = "; ".join(f"{d.kind} is read as {d.read_as!r} but could also mean {d.other!r}" for d in doubts)
+        self._record(step, Decision(action="look_further", reason=f"Not settled by the question: {reason}."))
+        base = state.live[0]
+        try:
+            exploration, replies = explore(state.question, state.analysis.interpretations[base], doubts, state.settled, self.client)
+        except InvalidReply as error:  # the first reading can still be answered
+            step.replies += error.replies
+            return
+        step.replies += replies
+        add_readings(state.analysis, base, doubts, exploration)
+        state.live = apply_policies(state.analysis, state.settled)
+
+    @staticmethod
+    def _kind_of(state: TurnState, name: str) -> str:
+        """The kind of doubt behind a question. A second analysis may give the same doubt another name."""
+        return next((p.kind for p in state.analysis.open_points if p.name == name), "")
+
+    @staticmethod
+    def _said(state: TurnState) -> list[str]:
+        """Everything the user wrote in this conversation."""
         said = [state.question, *(s.answer for s in state.settled)]
         for past in state.history:
             said += [past.question, *past.clarifications]
-        verdict = decide(state.analysis, state.live, results, analyse_text(state.question).terms, state.settled, said,
-                         state.rounds)
+        return said
+
+    def _decide(self, state: TurnState, step: Step, results: list[QueryResult | None]) -> tuple[TurnState, Step]:
+        verdict = decide(state.analysis, state.live, results, analyse_text(state.question).terms, state.settled,
+                         self._said(state), state.rounds)
         if verdict.clarification:
             state.pending, state.rounds = verdict.clarification, state.rounds + 1
             step.clarification = verdict.clarification

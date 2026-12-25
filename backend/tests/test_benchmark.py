@@ -9,7 +9,7 @@ from benchmark import run as runner
 from benchmark.dataset import Question
 from benchmark.metrics import difference, differences, system_result
 from benchmark.records import Call, DialogueRecord, Exchange, Record
-from benchmark.report import LIMITATIONS
+from benchmark.report import HISTORY, LIMITATIONS
 from tests.llm_fakes import fake_client
 
 COUNT = "SELECT count(*) FROM customers"
@@ -111,6 +111,14 @@ def test_stop_resume_and_publish(tmp_path, small, capsys):
 
     again = fake_client(tmp_path / "third-day")
     assert runner.run_benchmark("dev", ["A"], again, folder) == 0, "a finished run only rewrites the report"
+
+
+def test_a_clarifier_that_never_asks_is_pointed_out(tmp_path):
+    records = {(s, q.id): record(s, q, *[True] * max(1, len(q.meanings))) for s in "AB" for q in QUESTIONS}
+    run = {"split": "dev", "model": "m", "git_commit": "abc", "prompt_version": "1"}
+    assert "System B was allowed to ask but never did" in runner.publish(tmp_path, run, QUESTIONS, records).limitations[-1]
+    records["B", AMBIGUOUS.id].asked = True
+    assert runner.publish(tmp_path, run, QUESTIONS, records).limitations == [*LIMITATIONS, HISTORY["dev"]]
 
 
 def test_an_outage_leaves_questions_pending(tmp_path, small):

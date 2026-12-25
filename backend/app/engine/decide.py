@@ -170,18 +170,21 @@ def _ask_what_separates(analysis: Analysis, live: list[int], groups: list[list[i
         if name in answered:
             reopened = True
             continue
+        # The LLM sometimes puts a choice of its own under the name of a glossary term. Its labels must not be mixed with
+        # the meanings of the term, which answer another question.
+        is_term = name in terms and parts.keys() <= terms[name].meanings.keys()
         left = sum(len(part) * len({group_of[i] for i in part}) for part in parts.values()) / len(live)
-        labels = {value: label_of(next(c for c in interpretations[part[0]].choices if c.name == name))
-                  for value, part in parts.items()}
+        chosen = {value: next(c for c in interpretations[part[0]].choices if c.name == name) for value, part in parts.items()}
+        labels = {value: label_of(c) if is_term or name not in terms else business_text(c.label) for value, c in chosen.items()}
         if left >= len(groups) or len({text.lower() for text in labels.values()}) < len(labels):
             continue
-        asks = name in terms and terms[name].policy == "ask"
+        asks = is_term and terms[name].policy == "ask"
         if best is None or (left, not asks, position) < best[0]:
-            best = (left, not asks, position), name, labels
+            best = (left, not asks, position), name, labels, is_term
 
     if best is not None:
-        _, name, labels = best
-        if name in terms:  # offer the meanings the LLM left out as well
+        _, name, labels, is_term = best
+        if is_term:  # offer the meanings the LLM left out as well
             labels |= {k: m.label for k, m in terms[name].meanings.items() if k not in labels}
         question = _question_for(name, analysis) or "Which of these do you mean?"
         return Clarification(about=name, question=question,

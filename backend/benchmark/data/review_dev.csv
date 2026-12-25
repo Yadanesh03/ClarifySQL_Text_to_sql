@@ -40,3 +40,364 @@ dev-012,ambiguous,medium,grouping_level,False,"Which category sold the most unit
 dev-013,unanswerable,medium,,,How many deliveries in May 2026 needed a second attempt at the customer's door?,"Individual delivery attempts are not recorded; a shipment only has dispatch, promised and delivered dates and a status.",,,
 dev-014,unanswerable,medium,,,units damaged or gone missing inside our warehouses in may 2026?,"Stock write-offs, damage and stock adjustments are not recorded; only today's stock per product and warehouse is kept.",,,
 dev-015,unanswerable,easy,,,Please mark all orders whose shipment got lost as cancelled,"This is a request to change data, not a question; the system can only read data.",,,
+dev-016,clear,easy,,,"Which states are our vendors based in? Include inactive vendors, and list each state once.","The distinct list of states in which vendors are based, counting active and inactive vendors.",SELECT DISTINCT state FROM vendors,13,"Telangana
+Madhya Pradesh
+Tamil Nadu
+Rajasthan
+Karnataka"
+dev-017,clear,easy,,,"What's the longest lead time any vendor has quoted us, in days?",One number: the highest delivery lead time in days over all vendor and product combinations.,SELECT max(lead_time_days) AS longest_lead_time_days FROM vendor_products,1,21
+dev-018,clear,easy,,,list the subcategories under Home and Kitchen,The names of all subcategories whose parent is the top-level category Home and Kitchen.,"SELECT sub.name
+FROM categories sub
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE top.name = 'Home and Kitchen'
+  AND top.parent_category_id IS NULL",4,"Cookware
+Kitchen Appliances
+Bedding
+Home Decor"
+dev-019,clear,medium,,,"money refunded because the order was cancelled, split by payment method, for payments made in 2025","For each payment method, the total rupee amount of customer payments made between 2025-01-01 and 2025-12-31 that were later refunded because the order was cancelled; refunds for returned items are not included.","SELECT method, sum(amount) AS refunded_amount
+FROM payments
+WHERE status = 'refunded'
+  AND payment_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+GROUP BY method",4,"card | 1129656.32
+netbanking | 405375.10
+wallet | 208875.08
+upi | 1764695.23"
+dev-020,clear,medium,,,"For purchase orders sent between January and March 2026 that have already been received, how many units went to each warehouse?","For each warehouse, the total units on purchase orders sent between 2026-01-01 and 2026-03-31 whose status is received.","SELECT w.name, coalesce(sum(r.quantity), 0) AS units
+FROM warehouses w
+LEFT JOIN (
+    SELECT po.warehouse_id, poi.quantity
+    FROM purchase_orders po
+    JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id
+    WHERE po.status = 'received'
+      AND po.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-03-31'
+) r ON r.warehouse_id = w.warehouse_id
+GROUP BY w.warehouse_id, w.name",8,"Ahmedabad Depot | 1630
+Kolkata East Hub | 4125
+Mumbai Central Hub | 10375
+Hyderabad Hub | 3950
+Navi Mumbai Fulfilment Centre | 5340"
+dev-021,clear,medium,,,Listed Audio products that don't have a single review yet,The names of products in the subcategory Audio that are still listed and have never received any review.,"SELECT p.name
+FROM products p
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Audio'
+  AND p.is_active
+  AND NOT EXISTS (
+      SELECT 1
+      FROM order_items oi
+      JOIN reviews r ON r.order_item_id = oi.order_item_id
+      WHERE oi.product_id = p.product_id
+  )",1,Nirvaya Kochi Over-Ear Headphones
+dev-022,clear,medium,,,What percentage of all customer orders placed in 2025 were cancelled? One overall figure.,"One percentage: cancelled orders divided by all orders, by number of orders, for orders placed between 2025-01-01 and 2025-12-31.","SELECT 100.0 * count(*) FILTER (WHERE status = 'cancelled') / count(*) AS cancelled_percent
+FROM orders
+WHERE order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,7.5363465532588270
+dev-023,clear,medium,,,How many products are in stock at every single one of our warehouses right now?,"One number: products, listed or not, that currently have more than zero units in each of the warehouses.","SELECT count(*) AS products
+FROM (
+    SELECT product_id
+    FROM inventory
+    WHERE quantity_on_hand > 0
+    GROUP BY product_id
+    HAVING count(*) = (SELECT count(*) FROM warehouses)
+) everywhere",1,8
+dev-024,clear,hard,,,"For each top-level category, which subcategory had the highest sales in 2025 and how much was it? Sales after discounts, by order date, no cancelled orders, refunds not deducted.","For each top-level category, the one subcategory with the highest sales and that amount, where sales are after discounts for orders placed between 2025-01-01 and 2025-12-31, excluding cancelled orders and not deducting refunds.","WITH sales AS (
+    SELECT top.name AS category, sub.name AS subcategory,
+           sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    JOIN products p ON p.product_id = oi.product_id
+    JOIN categories sub ON sub.category_id = p.category_id
+    JOIN categories top ON top.category_id = sub.parent_category_id
+    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY top.name, sub.name
+), ranked AS (
+    SELECT category, subcategory, sales,
+           rank() OVER (PARTITION BY category ORDER BY sales DESC) AS place
+    FROM sales
+)
+SELECT category, subcategory, sales
+FROM ranked
+WHERE place = 1",7,"Beauty | Skin Care | 1657496.80
+Electronics | Laptops | 21220264.56
+Fashion | Footwear | 4393564.08
+Grocery | Dry Fruits | 1685375.38
+Home and Kitchen | Kitchen Appliances | 9426647.07"
+dev-025,clear,hard,,,"cod vs prepaid: out of delivered orders placed in 2025, what % had at least one return request in each group? any return outcome counts","Two percentages, one for orders whose successful payment was cash on delivery and one for orders whose successful payment used any other method: delivered orders placed between 2025-01-01 and 2025-12-31 with at least one return request of any status, divided by all such delivered orders in the group.","WITH delivered AS (
+    SELECT DISTINCT o.order_id,
+           CASE WHEN pay.method = 'cod' THEN 'cod' ELSE 'prepaid' END AS payment_group
+    FROM orders o
+    JOIN payments pay ON pay.order_id = o.order_id AND pay.status = 'success'
+    WHERE o.status = 'delivered'
+      AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+)
+SELECT d.payment_group,
+       100.0 * count(*) FILTER (WHERE EXISTS (
+           SELECT 1
+           FROM order_items oi
+           JOIN returns r ON r.order_item_id = oi.order_item_id
+           WHERE oi.order_id = d.order_id
+       )) / count(*) AS return_percent
+FROM delivered d
+GROUP BY d.payment_group",2,"cod | 24.2771412984178942
+prepaid | 23.7936104798823687"
+dev-026,clear,hard,,,"Number of orders dispatched by each warehouse in Apr-Jun 2026 against Apr-Jun 2025, with the % change. Go by dispatch date.","For each warehouse, the number of customer orders dispatched between 2025-04-01 and 2025-06-30, the number dispatched between 2026-04-01 and 2026-06-30, and the percentage change from the first to the second.","WITH dispatched AS (
+    SELECT w.name,
+           count(s.shipment_id) FILTER (
+               WHERE s.shipped_date BETWEEN DATE '2025-04-01' AND DATE '2025-06-30') AS orders_2025,
+           count(s.shipment_id) FILTER (
+               WHERE s.shipped_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30') AS orders_2026
+    FROM warehouses w
+    LEFT JOIN shipments s ON s.warehouse_id = w.warehouse_id
+    GROUP BY w.warehouse_id, w.name
+)
+SELECT name, orders_2025, orders_2026,
+       100.0 * (orders_2026 - orders_2025) / nullif(orders_2025, 0) AS percent_change
+FROM dispatched",8,"Ahmedabad Depot | 81 | 99 | 22.2222222222222222
+Kolkata East Hub | 121 | 129 | 6.6115702479338843
+Mumbai Central Hub | 421 | 473 | 12.3515439429928741
+Hyderabad Hub | 184 | 251 | 36.4130434782608696
+Navi Mumbai Fulfilment Centre | 216 | 287 | 32.8703703703703704"
+dev-027,clear,hard,,,"Best sales day of each month, Jan to June 2026 - date and amount. By order date, after discounts, cancelled orders excluded, refunds not deducted.","For each month from January to June 2026, the single order date with the highest total sales and that amount, where sales are after discounts, excluding cancelled orders and not deducting refunds.","WITH daily AS (
+    SELECT o.order_date, sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+      AND o.status <> 'cancelled'
+    GROUP BY o.order_date
+), ranked AS (
+    SELECT order_date, sales,
+           rank() OVER (PARTITION BY date_trunc('month', order_date) ORDER BY sales DESC) AS place
+    FROM daily
+)
+SELECT order_date, sales
+FROM ranked
+WHERE place = 1",6,"2026-01-14 | 559629.04
+2026-02-12 | 891624.92
+2026-03-20 | 450467.40
+2026-04-17 | 494176.76
+2026-05-04 | 602059.01"
+dev-028,ambiguous,easy,metric_definition,False,How much Laptops stock are we sitting on across all warehouses?,"The total number of units of Laptops products in stock today over all warehouses, whether or not the product is still listed.","SELECT sum(i.quantity_on_hand) AS units
+FROM inventory i
+JOIN products p ON p.product_id = i.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Laptops'",1,6897
+dev-028,ambiguous,easy,metric_definition,False,How much Laptops stock are we sitting on across all warehouses?,"The total rupee value of Laptops products in stock today over all warehouses, taking units in stock times the current catalogue price, whether or not the product is still listed.","SELECT sum(i.quantity_on_hand * p.list_price) AS stock_value
+FROM inventory i
+JOIN products p ON p.product_id = i.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Laptops'",1,366329943.00
+dev-029,ambiguous,medium,metric_definition,False,What was our payment failure rate on orders placed from January to June 2026? Include cancelled orders.,"Failed payment attempts as a percentage of all payment attempts of any method and status, for orders placed between 2026-01-01 and 2026-06-30, cancelled orders included.","SELECT 100.0 * count(*) FILTER (WHERE pay.status = 'failed') / count(*) AS failed_percent
+FROM payments pay
+JOIN orders o ON o.order_id = pay.order_id
+WHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'",1,8.1994770265222264
+dev-029,ambiguous,medium,metric_definition,False,What was our payment failure rate on orders placed from January to June 2026? Include cancelled orders.,"Orders with at least one failed payment attempt as a percentage of all orders placed between 2026-01-01 and 2026-06-30, cancelled orders included.","SELECT 100.0 * count(*) FILTER (WHERE EXISTS (
+           SELECT 1
+           FROM payments pay
+           WHERE pay.order_id = o.order_id
+             AND pay.status = 'failed'
+       )) / count(*) AS orders_with_failure_percent
+FROM orders o
+WHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'",1,7.8777189888300999
+dev-030,ambiguous,medium,ranking_criterion,True,"busiest warehouse for customer orders in may 2026, by dispatch date?","The warehouse that dispatched the most customer orders between 2026-05-01 and 2026-05-31, with the number of orders.","SELECT w.name
+FROM shipments s
+JOIN warehouses w ON w.warehouse_id = s.warehouse_id
+WHERE s.shipped_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'
+GROUP BY w.warehouse_id, w.name
+ORDER BY count(*) DESC
+LIMIT 1",1,Delhi North Hub
+dev-030,ambiguous,medium,ranking_criterion,True,"busiest warehouse for customer orders in may 2026, by dispatch date?","The warehouse that dispatched the most units in customer orders between 2026-05-01 and 2026-05-31, with the number of units.","SELECT w.name
+FROM shipments s
+JOIN order_items oi ON oi.order_id = s.order_id
+JOIN warehouses w ON w.warehouse_id = s.warehouse_id
+WHERE s.shipped_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'
+GROUP BY w.warehouse_id, w.name
+ORDER BY sum(oi.quantity) DESC
+LIMIT 1",1,Mumbai Central Hub
+dev-031,ambiguous,hard,ranking_criterion,False,Which 5 products have the best reviews so far? Only consider products with at least 5 reviews.,"The 5 products with the highest average star rating over all reviews ever written, among products with at least 5 reviews, with that average; equal averages are ordered by more reviews first.","SELECT p.name
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+GROUP BY p.product_id, p.name
+HAVING count(*) >= 5
+ORDER BY avg(r.rating) DESC, count(*) DESC
+LIMIT 5",5,"Mistika Classic Resistance Bands Plus
+Lite Notebook Pack
+Zentora Air Fitness Band
+Taral Max Winter Quilt
+Trivona Lite Laptop Backpack"
+dev-031,ambiguous,hard,ranking_criterion,False,Which 5 products have the best reviews so far? Only consider products with at least 5 reviews.,"The 5 products with the largest number of 5-star reviews over all reviews ever written, among products with at least 5 reviews, with that number.","SELECT p.name
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+GROUP BY p.product_id, p.name
+HAVING count(*) >= 5
+ORDER BY count(*) FILTER (WHERE r.rating = 5) DESC
+LIMIT 5",5,"Zentora Royal Cotton Bedsheet
+Orbix Kochi Puzzle Set
+Aurika Royal Fast Charger
+Bluepeak Nova Cricket Bat
+Sahaj Nova Air Fryer"
+dev-032,ambiguous,easy,time_range,False,"units of Gym and Yoga stuff sold last year? cancelled orders out, ignore returns","The total units of Gym and Yoga products in orders placed in calendar year 2025 (2025-01-01 to 2025-12-31), excluding cancelled orders and not subtracting returns.","SELECT sum(oi.quantity) AS units
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Gym and Yoga'
+  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND o.status <> 'cancelled'",1,1418
+dev-032,ambiguous,easy,time_range,False,"units of Gym and Yoga stuff sold last year? cancelled orders out, ignore returns","The total units of Gym and Yoga products in orders placed in the last financial year (2025-04-01 to 2026-03-31), excluding cancelled orders and not subtracting returns.","SELECT sum(oi.quantity) AS units
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Gym and Yoga'
+  AND o.order_date BETWEEN DATE '2025-04-01' AND DATE '2026-03-31'
+  AND o.status <> 'cancelled'",1,1526
+dev-033,ambiguous,easy,time_range,True,How many customers signed up in the last quarter?,"The number of customers who signed up in the calendar quarter before the current one, 2026-01-01 to 2026-03-31.","SELECT count(*) AS signups
+FROM customers
+WHERE signup_date BETWEEN DATE '2026-01-01' AND DATE '2026-03-31'",1,133
+dev-033,ambiguous,easy,time_range,True,How many customers signed up in the last quarter?,"The number of customers who signed up in the latest three months, the quarter that ends today, 2026-04-01 to 2026-06-30.","SELECT count(*) AS signups
+FROM customers
+WHERE signup_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'",1,149
+dev-034,ambiguous,easy,time_range,False,how many reviews did we get this week,"The number of reviews written in the current calendar week, Monday 2026-06-29 to today, 2026-06-30.","SELECT count(*) AS reviews
+FROM reviews
+WHERE review_date BETWEEN DATE '2026-06-29' AND DATE '2026-06-30'",1,24
+dev-034,ambiguous,easy,time_range,False,how many reviews did we get this week,"The number of reviews written in the last seven days including today, 2026-06-24 to 2026-06-30.","SELECT count(*) AS reviews
+FROM reviews
+WHERE review_date BETWEEN DATE '2026-06-24' AND DATE '2026-06-30'",1,94
+dev-035,ambiguous,medium,date_column,False,How much did we refund on returned items for December 2025?,"The total amount refunded on returns that customers requested between 2025-12-01 and 2025-12-31, whenever the item was ordered.","SELECT sum(refund_amount) AS refunded
+FROM returns
+WHERE status = 'refunded'
+  AND return_date BETWEEN DATE '2025-12-01' AND DATE '2025-12-31'",1,856188.52
+dev-035,ambiguous,medium,date_column,False,How much did we refund on returned items for December 2025?,"The total amount refunded on returned items that belong to orders placed between 2025-12-01 and 2025-12-31, whenever the return was requested.","SELECT sum(r.refund_amount) AS refunded
+FROM returns r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN orders o ON o.order_id = oi.order_id
+WHERE r.status = 'refunded'
+  AND o.order_date BETWEEN DATE '2025-12-01' AND DATE '2025-12-31'",1,1124341.37
+dev-036,ambiguous,easy,entity_or_table,False,number of inactive accounts right now?,The number of customers whose account status is inactive today (blocked customers not counted).,SELECT count(*) AS customers FROM customers WHERE account_status = 'inactive',1,163
+dev-036,ambiguous,easy,entity_or_table,False,number of inactive accounts right now?,The number of vendors whose account status is inactive today.,SELECT count(*) AS vendors FROM vendors WHERE status = 'inactive',1,11
+dev-037,ambiguous,medium,value_match,False,how many Gupta orders in 2025? not counting cancelled,"The number of orders placed between 2025-01-01 and 2025-12-31 by customers with the surname Gupta, excluding cancelled orders.","SELECT count(*) AS orders
+FROM orders o
+JOIN customers c ON c.customer_id = o.customer_id
+WHERE c.last_name = 'Gupta'
+  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND o.status <> 'cancelled'",1,350
+dev-037,ambiguous,medium,value_match,False,how many Gupta orders in 2025? not counting cancelled,"The number of orders placed between 2025-01-01 and 2025-12-31 that contain at least one item supplied by a vendor with Gupta in its name, excluding cancelled orders.","SELECT count(DISTINCT o.order_id) AS orders
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN vendors v ON v.vendor_id = oi.vendor_id
+WHERE v.name ILIKE '%Gupta%'
+  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND o.status <> 'cancelled'",1,5
+dev-038,ambiguous,medium,value_match,False,How many Bengaluru parcels were dispatched in March 2026?,"The number of customer orders dispatched between 2026-03-01 and 2026-03-31 to a delivery address in Bengaluru, from any warehouse.","SELECT count(*) AS orders
+FROM shipments s
+JOIN orders o ON o.order_id = s.order_id
+JOIN addresses a ON a.address_id = o.shipping_address_id
+WHERE a.city = 'Bengaluru'
+  AND s.shipped_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'",1,66
+dev-038,ambiguous,medium,value_match,False,How many Bengaluru parcels were dispatched in March 2026?,"The number of customer orders dispatched between 2026-03-01 and 2026-03-31 from a warehouse located in Bengaluru, to any address.","SELECT count(*) AS orders
+FROM shipments s
+JOIN warehouses w ON w.warehouse_id = s.warehouse_id
+WHERE w.city = 'Bengaluru'
+  AND s.shipped_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'",1,134
+dev-039,ambiguous,medium,grouping_level,False,Which category had the worst average rating in reviews written in 2025?,"The top-level category with the lowest average star rating over reviews written between 2025-01-01 and 2025-12-31, with that average.","SELECT top.name
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+GROUP BY top.category_id, top.name
+ORDER BY avg(r.rating)
+LIMIT 1",1,Sports and Fitness
+dev-039,ambiguous,medium,grouping_level,False,Which category had the worst average rating in reviews written in 2025?,"The subcategory with the lowest average star rating over reviews written between 2025-01-01 and 2025-12-31, with that average.","SELECT sub.name
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+WHERE r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+GROUP BY sub.category_id, sub.name
+ORDER BY avg(r.rating)
+LIMIT 1",1,Audio
+dev-040,ambiguous,hard,grouping_level,False,How many items have dropped to their reorder level or below? Only count what's still listed.,"The number of different products, among those still listed, whose stock today is at or below the reorder level in at least one warehouse, counting each product once.","SELECT count(DISTINCT i.product_id) AS products
+FROM inventory i
+JOIN products p ON p.product_id = i.product_id
+WHERE p.is_active
+  AND i.quantity_on_hand <= i.reorder_level",1,591
+dev-040,ambiguous,hard,grouping_level,False,How many items have dropped to their reorder level or below? Only count what's still listed.,"The number of product and warehouse combinations, among products still listed, where the stock today is at or below that warehouse's reorder level, so a product is counted once for each warehouse where it is low.","SELECT count(*) AS product_warehouse_pairs
+FROM inventory i
+JOIN products p ON p.product_id = i.product_id
+WHERE p.is_active
+  AND i.quantity_on_hand <= i.reorder_level",1,1020
+dev-041,ambiguous,medium,grouping_level,False,"avg units in stock per Cookware product today, listed or not","The average over Cookware products, listed or not, of their total units in stock today added up over all warehouses, taking products that have a stock record.","SELECT avg(units) AS average_units
+FROM (
+    SELECT i.product_id, sum(i.quantity_on_hand) AS units
+    FROM inventory i
+    JOIN products p ON p.product_id = i.product_id
+    JOIN categories c ON c.category_id = p.category_id
+    WHERE c.name = 'Cookware'
+    GROUP BY i.product_id
+) per_product",1,150.3333333333333333
+dev-041,ambiguous,medium,grouping_level,False,"avg units in stock per Cookware product today, listed or not","The average units in stock today per Cookware product per warehouse, that is over every product and warehouse combination with a stock record, whether or not the product is listed.","SELECT avg(i.quantity_on_hand) AS average_units
+FROM inventory i
+JOIN products p ON p.product_id = i.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Cookware'",1,31.3987341772151899
+dev-042,ambiguous,medium,vague_threshold,False,"Which vendors have poor ratings? Average of all their reviews so far, only vendors with at least 10 reviews.",The names and average ratings of vendors with at least 10 reviews whose average star rating over all reviews ever written is below 3.5.,"SELECT v.name
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN vendors v ON v.vendor_id = oi.vendor_id
+GROUP BY v.vendor_id, v.name
+HAVING count(*) >= 10
+   AND avg(r.rating) < 3.5",30,"Sunrise Enterprises
+Shree Ganesh Distributors
+Kulkarni Wholesale
+D'Souza Retail
+Kumar Mart"
+dev-042,ambiguous,medium,vague_threshold,False,"Which vendors have poor ratings? Average of all their reviews so far, only vendors with at least 10 reviews.",The names and average ratings of vendors with at least 10 reviews whose average star rating over all reviews ever written is below 4.0.,"SELECT v.name
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN vendors v ON v.vendor_id = oi.vendor_id
+GROUP BY v.vendor_id, v.name
+HAVING count(*) >= 10
+   AND avg(r.rating) < 4.0",62,"Sunrise Enterprises
+Reddy Distributors
+Nagpur Traders
+Shree Ganesh Distributors
+Kulkarni Wholesale"
+dev-043,ambiguous,easy,vague_threshold,False,How many premium-priced products do we have listed right now?,"The number of products still listed whose current catalogue price is above 10,000 rupees.",SELECT count(*) AS products FROM products WHERE is_active AND list_price > 10000,1,48
+dev-043,ambiguous,easy,vague_threshold,False,How many premium-priced products do we have listed right now?,"The number of products still listed whose current catalogue price is above 25,000 rupees.",SELECT count(*) AS products FROM products WHERE is_active AND list_price > 25000,1,39
+dev-044,ambiguous,hard,vague_threshold,False,How many bulk orders did business customers place in 2025? Leave out cancelled ones.,"The number of orders placed by business-type customers between 2025-01-01 and 2025-12-31 with 10 or more units in total over all products, excluding cancelled orders.","SELECT count(*) AS bulk_orders
+FROM (
+    SELECT o.order_id
+    FROM orders o
+    JOIN customers c ON c.customer_id = o.customer_id
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE c.customer_type = 'business'
+      AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.order_id
+    HAVING sum(oi.quantity) >= 10
+) bulk",1,362
+dev-044,ambiguous,hard,vague_threshold,False,How many bulk orders did business customers place in 2025? Leave out cancelled ones.,"The number of orders placed by business-type customers between 2025-01-01 and 2025-12-31 with 5 or more units of a single product, excluding cancelled orders.","SELECT count(DISTINCT order_id) AS bulk_orders
+FROM (
+    SELECT o.order_id, oi.product_id
+    FROM orders o
+    JOIN customers c ON c.customer_id = o.customer_id
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE c.customer_type = 'business'
+      AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.order_id, oi.product_id
+    HAVING sum(oi.quantity) >= 5
+) bulk_lines",1,516
+dev-045,unanswerable,easy,,,push the due date by one week on all purchase orders still waiting for stock,This is a request to change data; the assistant can only read it.,,,
+dev-046,unanswerable,medium,,,"On average, how many days after ordering do customers cancel?","The date of cancellation is not recorded, only that an order is cancelled.",,,
+dev-047,unanswerable,medium,,,which shoe size do we sell the most of?,Sizes or product variants are not recorded.,,,
+dev-048,unanswerable,easy,,,Which vendors haven't given us their GSTIN yet?,Tax registration numbers or vendor documents are not recorded.,,,
+dev-049,unanswerable,easy,,,how many customers got blocked in june 2026,"The date an account was blocked is not recorded, only the current account status.",,,
+dev-050,unanswerable,medium,,,How many of the customers who signed up in 2026 came through a referral?,"How a customer found the marketplace (referral, ad, other channel) is not recorded.",,,
+dev-051,unanswerable,medium,,,"orders from the app vs the website, jan to june 2026",The channel an order was placed through is not recorded.,,,
+dev-052,unanswerable,medium,,,How many returns in 2025 were settled with an exchange instead of money back?,"Exchanges or replacements are not recorded; a return is only requested, refunded or rejected.",,,
+dev-053,unanswerable,medium,,,How many units did we move from one warehouse to another in May 2026?,Stock transfers between warehouses are not recorded.,,,
+dev-054,unanswerable,medium,,,Which Kitchen Appliances come with a warranty of 2 years or more?,Warranty terms are not recorded.,,,

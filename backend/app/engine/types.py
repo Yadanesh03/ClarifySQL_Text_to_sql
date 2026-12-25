@@ -57,7 +57,7 @@ class PastQuestion(BaseModel):
 
 class Decision(BaseModel):
     """Why the engine asked or did not ask."""
-    action: Literal["ask", "answer", "best_guess", "analyse_again", "unanswerable", "failed"]
+    action: Literal["ask", "answer", "best_guess", "analyse_again", "look_further", "unanswerable", "failed"]
     reason: str
     details: dict = {}
 

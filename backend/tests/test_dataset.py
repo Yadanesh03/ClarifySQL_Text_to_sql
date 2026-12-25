@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from app.context import load_schema
 from app.db.seed import SCHEMA_SQL
 from benchmark import check_dataset
-from benchmark.dataset import Question, freeze, load
+from benchmark.dataset import Question, freeze, is_frozen, load
 
 GLOSSARY = Path(SCHEMA_SQL).parents[1] / "glossary.yaml"
 
@@ -18,15 +18,20 @@ CLEAR = {"id": "x-1", "type": "clear", "question": "How many warehouses?", "diff
 
 
 @pytest.mark.parametrize("split, expected", [
-    ("dev", {"clear": 6, "ambiguous": 6, "unanswerable": 3}),
+    ("dev", {"clear": 18, "ambiguous": 23, "unanswerable": 13}),
     ("test", {"clear": 25, "ambiguous": 22, "unanswerable": 13}),
+    ("test2", {"clear": 25, "ambiguous": 22, "unanswerable": 13}),
 ])
 def test_split_sizes(split, expected):
     assert Counter(q.type for q in load(split)) == expected
 
 
+def test_the_test_splits_are_frozen():
+    assert is_frozen("test") and is_frozen("test2")
+
+
 def test_splits_share_no_question():
-    texts = [q.question.lower() for split in ("dev", "test") for q in load(split)]
+    texts = [q.question.lower() for split in ("dev", "test", "test2") for q in load(split)]
     assert len(texts) == len(set(texts))
 
 
@@ -66,7 +71,7 @@ def test_frozen_split_cannot_change(tmp_path):
         load("s", tmp_path)
 
 
-@pytest.mark.parametrize("split", ["dev", "test"])
+@pytest.mark.parametrize("split", ["dev", "test", "test2"])
 def test_every_gold_query_is_sound(split, readonly):
     """Gold SQL runs, returns something, has no ties that matter, and the two meanings differ."""
     assert {q.id: p for q in load(split) if (p := check_dataset.problems(readonly, q))} == {}

@@ -1,0 +1,168 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "finished_at": "2026-12-25",
+ "git_commit": "619826ca4fad6d22cab81e9d617e5facd7cc7880",
+ "prompt_version": "f74aed95e9e5",
+ "questions": {
+  "clear": 25,
+  "ambiguous": 22,
+  "unanswerable": 13
+ },
+ "systems": {
+  "A": {
+   "name": "direct",
+   "accuracy": {
+    "overall": 0.6583333333333333,
+    "clear": 0.76,
+    "ambiguous": 0.4318181818181818,
+    "glossary_covered": 0.5,
+    "not_glossary_covered": 0.4
+   },
+   "strict_accuracy": {
+    "overall": 0.55,
+    "clear": 0.56,
+    "ambiguous": 0.36363636363636365,
+    "glossary_covered": 0.35714285714285715,
+    "not_glossary_covered": 0.36666666666666664
+   },
+   "ambiguity_detection": {
+    "precision": null,
+    "recall": 0.0,
+    "f1": 0.0
+   },
+   "unanswerable_detection": {
+    "precision": 1.0,
+    "recall": 0.8461538461538461,
+    "f1": 0.9166666666666666
+   },
+   "over_asking_rate": 0.0,
+   "clarifications_per_question": 0.0,
+   "llm_calls_per_question": 1.05,
+   "latency_s": 2.311671776667087
+  },
+  "B": {
+   "name": "LLM-only clarifier",
+   "accuracy": {
+    "overall": 0.7,
+    "clear": 0.84,
+    "ambiguous": 0.4090909090909091,
+    "glossary_covered": 0.5,
+    "not_glossary_covered": 0.36666666666666664
+   },
+   "strict_accuracy": {
+    "overall": 0.6,
+    "clear": 0.64,
+    "ambiguous": 0.36363636363636365,
+    "glossary_covered": 0.35714285714285715,
+    "not_glossary_covered": 0.36666666666666664
+   },
+   "ambiguity_detection": {
+    "precision": null,
+    "recall": 0.0,
+    "f1": 0.0
+   },
+   "unanswerable_detection": {
+    "precision": 1.0,
+    "recall": 0.9230769230769231,
+    "f1": 0.96
+   },
+   "over_asking_rate": 0.0,
+   "clarifications_per_question": 0.0,
+   "llm_calls_per_question": 1.0333333333333334,
+   "latency_s": 2.5273851799997527
+  },
+  "C": {
+   "name": "clarification engine",
+   "accuracy": {
+    "overall": 0.7166666666666667,
+    "clear": 0.92,
+    "ambiguous": 0.5,
+    "glossary_covered": 0.6428571428571429,
+    "not_glossary_covered": 0.43333333333333335
+   },
+   "strict_accuracy": {
+    "overall": 0.5833333333333334,
+    "clear": 0.68,
+    "ambiguous": 0.4090909090909091,
+    "glossary_covered": 0.35714285714285715,
+    "not_glossary_covered": 0.43333333333333335
+   },
+   "ambiguity_detection": {
+    "precision": 0.8888888888888888,
+    "recall": 0.36363636363636365,
+    "f1": 0.5161290322580645
+   },
+   "unanswerable_detection": {
+    "precision": 1.0,
+    "recall": 0.6923076923076923,
+    "f1": 0.8181818181818182
+   },
+   "over_asking_rate": 0.04,
+   "clarifications_per_question": 0.15,
+   "llm_calls_per_question": 1.0666666666666667,
+   "latency_s": 2.932552212069164
+  }
+ },
+ "differences": [
+  {
+   "system": "C",
+   "baseline": "A",
+   "metric": "All questions",
+   "difference": 0.058333333333333334,
+   "low": -0.03333333333333333,
+   "high": 0.15
+  },
+  {
+   "system": "C",
+   "baseline": "A",
+   "metric": "Clear questions",
+   "difference": 0.16,
+   "low": 0.04,
+   "high": 0.32
+  },
+  {
+   "system": "C",
+   "baseline": "A",
+   "metric": "Ambiguous questions",
+   "difference": 0.06818181818181818,
+   "low": -0.045454545454545456,
+   "high": 0.20454545454545456
+  },
+  {
+   "system": "C",
+   "baseline": "B",
+   "metric": "All questions",
+   "difference": 0.016666666666666666,
+   "low": -0.06666666666666667,
+   "high": 0.1
+  },
+  {
+   "system": "C",
+   "baseline": "B",
+   "metric": "Clear questions",
+   "difference": 0.08,
+   "low": 0.0,
+   "high": 0.2
+  },
+  {
+   "system": "C",
+   "baseline": "B",
+   "metric": "Ambiguous questions",
+   "difference": 0.09090909090909091,
+   "low": 0.0,
+   "high": 0.20454545454545456
+  }
+ ],
+ "limitations": [
+  "System A gives one answer, so it cannot be right for every meaning of an ambiguous question: its best possible score there is 50%. Read the gain on ambiguous questions together with the accuracy on clear questions and the over-asking rate.",
+  "60 questions give wide confidence intervals. Small differences between systems mean nothing here.",
+  "An LLM wrote the questions, the intents and the gold SQL. A second LLM wrote independent SQL for every meaning and the results agree, but no person has reviewed the dataset.",
+  "An LLM plays the user who answers the clarifying questions. It knows exactly what it wants, real users often do not.",
+  "Every ambiguous question has exactly two intended meanings, and both count the same. Real questions can have more meanings, and one is often far more likely than the others.",
+  "The glossary lists both meanings of some ambiguous questions, which helps the systems on them. The scores are therefore also given separately for questions that it does not cover.",
+  "Prompts and glossary wording were adjusted on the 15 dev questions after the test questions were frozen, without opening the test questions.",
+  "The database is synthetic, and the results are for one model, one schema and one run.",
+  "LLM calls and time cover understanding the question and writing the SQL. Wording the final answer in English and the simulated user are not included. Time leaves out waiting for rate limits, failed tries and replies from the cache.",
+  "System B was allowed to ask but never did in this run. It therefore behaved like a second direct system, and comparing with it does not show how two ways of asking differ."
+ ]
+}

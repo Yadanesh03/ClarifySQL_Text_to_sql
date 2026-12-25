@@ -56,6 +56,7 @@ def validate(sql: str, schema: dict[str, Table]) -> str:
     for node in tree.walk():
         _check_node(node)
     _check_names(tree, schema)
+    _check_counts(tree)
     return tree.sql(dialect="postgres", comments=False)
 
 
@@ -100,6 +101,79 @@ def tables_read(sql: str) -> set[str]:
         return set()
 
 
+def limits_in(sql: str) -> list[str]:
+    """The numbers that a query compares something with, apart from 0, 1 and 100."""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return []
+    found = [side.name for comparison in tree.find_all(exp.GT, exp.GTE, exp.LT, exp.LTE, exp.Between)
+             for side in comparison.args.values() if isinstance(side, exp.Literal) and not side.is_string]
+    return [n for n in dict.fromkeys(found) if n not in ("0", "1", "100")]
+
+
+def grain(sql: str, key: str) -> str:
+    """How a query treats rows that share a key: "grouped", "distinct", "average", "count", or "" if it does not matter."""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return ""
+    if any(c.name.lower() == key for group in tree.find_all(exp.Group) for c in group.find_all(exp.Column)):
+        return "grouped"
+    if any(c.name.lower() == key for distinct in tree.find_all(exp.Distinct) for c in distinct.find_all(exp.Column)):
+        return "distinct"
+    return "average" if tree.find(exp.Avg) else "count" if tree.find(exp.Count) else ""
+
+
+def match_parts_of_names(sql: str, parts: set[tuple[str, str]], schema: dict[str, Table]) -> str:
+    """Turn name = 'Patel' into a partial match where no stored name is "Patel", but some contain it.
+
+    `parts` holds (table.column, lower-case text) for every text that is known to be only a part of the stored names.
+    """
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return sql
+    tables, changed = _business_tables(tree, schema), False
+    for test in list(tree.find_all(exp.EQ, exp.Like, exp.ILike)):
+        for column, text in ((test.this, test.expression), (test.expression, test.this)):
+            column = column.this if isinstance(column, (exp.Lower, exp.Upper)) else column
+            if not (isinstance(column, exp.Column) and isinstance(text, exp.Literal) and text.is_string):
+                continue
+            if any((name, text.this.strip().lower()) in parts for name in _stored_columns(column, tables, schema)):
+                pattern = exp.Literal.string(f"%{text.this.strip()}%")
+                test.replace(exp.ILike(this=column.copy(), expression=pattern))
+                changed = True
+                break
+    return tree.sql(dialect="postgres") if changed else sql
+
+
+def _business_tables(tree: exp.Expr, schema: dict[str, Table]) -> dict[str, set[str]]:
+    """Alias -> the business tables it stands for."""
+    tables: dict[str, set[str]] = {}
+    for table in tree.find_all(exp.Table):
+        if table.name.lower() in schema:
+            tables.setdefault((table.alias or table.name).lower(), set()).add(table.name.lower())
+    return tables
+
+
+def _stored_columns(column: exp.Column, tables: dict[str, set[str]], schema: dict[str, Table]) -> set[str]:
+    """What a column can refer to, as table.column. Without a qualifier, or with that of a subquery, every table read that has
+    such a column counts."""
+    name, candidates = column.name.lower(), tables.get(column.table.lower()) or set().union(*tables.values())
+    return {f"{table}.{name}" for table in candidates if any(c.name == name for c in schema[table].columns)}
+
+
+def columns_read(sql: str, schema: dict[str, Table]) -> set[str]:
+    """The business columns a query mentions, as table.column; empty if it cannot be parsed."""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return set()
+    tables = _business_tables(tree, schema)
+    return set().union(*(_stored_columns(column, tables, schema) for column in tree.find_all(exp.Column)))
+
+
 def _clock_message(name: str) -> str:
     return f"{name} is not allowed because it depends on the clock. Use DATE '{get_config().data.today}' as today."
 
@@ -137,6 +211,19 @@ def _check_names(tree: exp.Expr, schema: dict[str, Table]) -> None:
             known = any(name == c.name for t in tables for c in schema[t].columns)
         if not known:
             raise SqlRejected(f"There is no column {column.sql('postgres')}.")
+
+
+def _check_counts(tree: exp.Expr) -> None:
+    """Counting distinct X within groups of X gives 1 in every row. It is not unsafe, but never what was asked."""
+    for select in tree.find_all(exp.Select):
+        group = select.args.get("group")
+        keys = {key.sql("postgres").lower() for key in group.expressions} if group else set()
+        for output in select.expressions:
+            count = output.unalias()
+            if (isinstance(count, exp.Count) and isinstance(count.this, exp.Distinct)
+                    and {e.sql("postgres").lower() for e in count.this.expressions} & keys):
+                raise SqlRejected(f"{count.sql('postgres')} is always 1, because the query groups by the same column. To count the "
+                                  "groups, put the GROUP BY and HAVING in a subquery and count its rows outside.")
 
 
 def _fold(identifier: exp.Expr) -> str:

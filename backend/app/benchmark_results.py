@@ -6,7 +6,9 @@ from pydantic import BaseModel, ConfigDict
 
 from app.config import ROOT, get_config
 
-RESULTS_DIR = ROOT / "backend" / "benchmark" / "results"  # one folder per model
+RESULTS_DIR = ROOT / "backend" / "benchmark" / "results"  # one folder per test split, and in it one per model
+# A test split is used for one run. Once its results have been seen, a changed engine needs new questions.
+TEST_SPLITS = ["test", "test2"]
 
 
 class _Strict(BaseModel):
@@ -51,6 +53,7 @@ class Difference(_Strict):
 
 
 class BenchmarkResults(_Strict):
+    split: str = "test"
     model: str
     finished_at: str
     git_commit: str
@@ -62,6 +65,7 @@ class BenchmarkResults(_Strict):
 
 
 def load_results(path: Path | None = None) -> BenchmarkResults | None:
-    """The results of the configured model. None if the benchmark has not run yet."""
-    path = path or RESULTS_DIR / get_config().llm.model / "results.json"
-    return BenchmarkResults.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
+    """The newest results of the configured model. None if the benchmark has not run yet."""
+    paths = [path] if path else [RESULTS_DIR / split / get_config().llm.model / "results.json" for split in reversed(TEST_SPLITS)]
+    newest = next((p for p in paths if p.exists()), None)
+    return BenchmarkResults.model_validate_json(newest.read_text(encoding="utf-8")) if newest else None

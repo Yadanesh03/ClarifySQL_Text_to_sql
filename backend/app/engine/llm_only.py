@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.config import get_config
 from app.context import business_context
-from app.engine.analysis import AMBIGUITY_TYPES, Checks
+from app.engine.analysis import AMBIGUITY_TYPES, HOW_TO_CHECK, Checks
 from app.engine.direct import DirectReply
 from app.engine.types import Clarification, Option, Outcome, Step, UserReply
 from app.llm.client import LlmClient
@@ -28,10 +28,8 @@ Decide first what to do.
 
 What can be ambiguous:
 {AMBIGUITY_TYPES}
-Fill in "checks" first: for each kind above, list every meaning that is plausible given the tables and columns that
-exist. One entry if the question, "clarifications" or a glossary default with policy "assume" fixes it; an empty list
-if the question has nothing of that kind. Then decide: if a check has two or more meanings that need different queries,
-ask about the one that matters most. Ask about a glossary term with policy "ask" when the question uses it and leaves
+{HOW_TO_CHECK}
+Then decide: if a check is open, ask about it; if several are, ask about the one that matters most. Ask about a glossary term with policy "ask" when the question uses it and leaves
 its meaning open. Do not invent unlikely readings, and never ask about something that is already settled. If the user is not sure, use the most likely meaning.
 Every condition the question states must be in the query: check it word by word before you reply.
 

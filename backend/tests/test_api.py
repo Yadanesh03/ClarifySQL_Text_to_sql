@@ -132,7 +132,7 @@ def test_benchmark_not_run_and_done(start, monkeypatch, tmp_path):
     path = tmp_path / "results.json"
     monkeypatch.setattr(api, "load_results", lambda: benchmark_results.load_results(path))
     assert client.get("/api/benchmark").json() == {"status": "not_run"}
-    saved = {"model": "m", "finished_at": "2026-01-01", "git_commit": "abc", "prompt_version": "1",
+    saved = {"split": "test", "model": "m", "finished_at": "2026-01-01", "git_commit": "abc", "prompt_version": "1",
              "questions": {"clear": 1}, "systems": {}, "differences": [], "limitations": []}
     path.write_text(json.dumps(saved), encoding="utf-8")
     assert client.get("/api/benchmark").json() == {"status": "done", "results": saved}

@@ -1,6 +1,6 @@
 """Decide whether two result sets give the same answer. Used by the engine and for scoring the benchmark.
 
-Column names are ignored. Row order counts only when the question asks for an order. Money and
+Column names and capital letters are ignored. Row order counts only when the question asks for an order. Money and
 averages get a small tolerance; whole numbers (counts, IDs) must be equal.
 """
 
@@ -53,7 +53,7 @@ def _normalise(value):
         return value.date() if value.time() == time(0) else value
     if isinstance(value, date):
         return value
-    return str(value).strip()
+    return str(value).strip().casefold()
 
 
 def _is_number(value) -> bool:

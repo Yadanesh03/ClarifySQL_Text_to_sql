@@ -1,7 +1,7 @@
 """Run the systems on the dev split and score them. For tuning only: these are not benchmark results.
 
 Usage (from backend/):
-  python -m benchmark.run_dev [--systems A,B,C] [-v]
+  python -m benchmark.run_dev [--systems A,B,C] [--only dev-001,dev-002] [-v]
   python -m benchmark.run_dev --dry-run      estimate the test run from the last dev run; sends nothing
 """
 
@@ -37,7 +37,7 @@ def show_details(question: Question, run: SystemRun) -> None:
         print(f"      decision: {decision}")
 
 
-def run_split(systems: list[str], questions: list[Question], client: LlmClient, verbose: bool) -> int:
+def run_split(systems: list[str], questions: list[Question], client: LlmClient, verbose: bool, whole: bool = True) -> int:
     def attempt(job):
         try:
             return run_system(*job, client)
@@ -80,7 +80,8 @@ def run_split(systems: list[str], questions: list[Question], client: LlmClient, 
     replies = [x for r in runs.values() if isinstance(r, SystemRun) for x in r.system_replies + r.user_replies]
     print(f"\n{len(replies)} LLM replies, {sum(r.cached for r in replies)} from the cache, "
           f"{max((r.input_tokens or 0 for r in replies), default=0)} input tokens at most")
-    STATS_PATH.write_text(json.dumps(stats, indent=1), encoding="utf-8")
+    if whole:  # a few questions say nothing about the cost of a full run
+        STATS_PATH.write_text(json.dumps(stats, indent=1), encoding="utf-8")
     if pending:
         print(f"{pending} question(s) pending: run the same command again later.")
     return 1 if pending else 0
@@ -112,6 +113,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--systems", default="A,B,C")
     parser.add_argument("--model")
+    parser.add_argument("--only", help="comma-separated question IDs, to try a change on a few questions")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("-v", "--verbose", action="store_true", help="show SQL, clarifications and decisions")
     args = parser.parse_args()
@@ -119,10 +121,17 @@ def main() -> int:
     systems = args.systems.upper().split(",")
     if unknown := set(systems) - SYSTEMS.keys():
         parser.error(f"unknown system {', '.join(sorted(unknown))}")
+    questions = load("dev")
+    if args.only:
+        wanted = set(args.only.split(","))
+        if unknown := wanted - {q.id for q in questions}:
+            parser.error(f"unknown question {', '.join(sorted(unknown))}")
+        questions = [q for q in questions if q.id in wanted]
     try:
         client = create_client(args.model)
         client.check_model()
-        code = estimate(systems, client) if args.dry_run else run_split(systems, load("dev"), client, args.verbose)
+        code = (estimate(systems, client) if args.dry_run
+                else run_split(systems, questions, client, args.verbose, whole=not args.only))
     except LlmError as error:
         print(error, file=sys.stderr)
         return 1

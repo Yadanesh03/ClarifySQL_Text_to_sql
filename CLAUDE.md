@@ -9,11 +9,14 @@ The full specification is `text-to-sql-Project-Plan.md`. Read the relevant secti
 ## Status
 
 - Phases 1 (database), 2 (benchmark dataset), 3 (Gemini client, SQL safety, system A), 4 (clarification engine,
-  systems B and C, simulated user, conversation store) and 5 (API, frontend, Groq fallback) are done. Next: Phase 6.
-- The test split is frozen. **Do not open `test.json` or `review_test.csv`** before the Phase 6 run, and do not
-  print their contents from scripts or tests.
-- The user's `.env` names the Groq key `GROQ_API` and holds two Gemini keys. Only `Gemini_API_2` is used: it replaced
-  `Gemini_API` on 25 December 2026. `GEMINI_API_KEY`, if set, comes first. Never use a second key as a backup.
+  systems B and C, simulated user, conversation store), 5 (API, frontend, Groq fallback) and 6 (benchmark) are done. The first benchmark showed no clear gain for
+  C, so the user asked to improve C before Phase 7. In progress: tuning on dev, then one run on `test2`.
+- Test splits are used once. `test` was run on 25 December 2026 (round 1); its results stay as published. `test2` is frozen
+  for round 2: **do not open `test2.json` or `review_test2.csv`** before that run, and never print their contents.
+- **Never tune the engine, prompts or glossary on a test split**, not even on a used one. Use dev only.
+- The user's `.env` names the Groq key `GROQ_API` and holds three Gemini keys. Only `Gemini_API_3` is used, as the user
+  decided on 26 December 2026 for benchmark round 2 (`Gemini_API_2` ran round 1, and both older keys were used for dev tuning). `GEMINI_API_KEY`, if set, comes first. Never
+  switch keys automatically or on your own initiative. Calls are counted per key.
 
 ## Rules
 
@@ -65,6 +68,8 @@ backend/app/db/app_schema.py  creates the `app` schema (conversations) and its o
 backend/app/engine/       the assistant, independent of the API layer:
     linking.py            step 1: database values and glossary terms found in the question (no LLM)
     analysis.py           step 2: the one LLM call that proposes readings with SQL; checks its quotes
+    doubts.py             follows up what step 2 left open: doubts that the schema makes certain and doubts the LLM
+                          mentions; a second LLM call writes their queries (only if there are doubts)
     decide.py             steps 3 and 4: compares results and decides whether to ask (pure Python)
     clarify.py            system C: ties the steps together; state goes in and out as plain data
     llm_only.py           system B (benchmark only); direct.py is system A
@@ -74,13 +79,13 @@ backend/app/engine/       the assistant, independent of the API layer:
 backend/app/api.py        FastAPI endpoints, a thin layer over session.py; serve.py starts it on 127.0.0.1
 backend/app/benchmark_results.py  format of results.json: the benchmark writes it, the benchmark page shows it
 backend/app/ask.py        one question without clarification; backend/app/chat.py: chat with clarification
-backend/benchmark/data/   dev.json, test.json, review sheets (generated CSV), test.sha256 (freeze lock)
+backend/benchmark/data/   dev.json, test.json, test2.json, review sheets (generated CSV), *.sha256 (freeze locks)
 backend/benchmark/dataset.py  question format, loader and freeze lock
 backend/benchmark/check_dataset.py  runs every gold query and writes the review sheets
 backend/benchmark/systems.py  runs one question through A, B or C; simulated_user.py answers clarifications
 backend/benchmark/run.py   the benchmark: runs, resumes and publishes; records.py is what it saves per question,
                           metrics.py the numbers, report.py the Markdown report and the limitations
-backend/benchmark/results/<model>/  records.jsonl (raw outputs), run.json, results.json, report.md (committed)
+backend/benchmark/results/<split>/<model>/  records.jsonl (raw outputs), run.json, results.json, report.md (committed)
 backend/benchmark/run_dev.py  runs and scores the systems on the dev split; --dry-run estimates the test run
 frontend/src/             React app: Chat.jsx holds the state, Turn, Clarification, Answer and Benchmark show it
 backend/tests/            pytest; database tests need a seeded database; llm_fakes.py is the mocked LLM
@@ -106,9 +111,9 @@ From `backend/` (Windows; the virtual environment is `backend/.venv`):
 .venv\Scripts\python -m app.chat -v         chat with the clarification engine and see its decisions
 .venv\Scripts\python -m app.ask "..." -v  ask one question (system A)
 .venv\Scripts\python -m app.llm.check     check the models and send 5 live prompts (--list-only sends none)
-.venv\Scripts\python -m benchmark.run_dev --systems A,B,C -v  run the dev split, from the cache where possible
+.venv\Scripts\python -m benchmark.run_dev --systems A,B,C -v  run the dev split, from the cache where possible (--only dev-001 for some)
 .venv\Scripts\python -m benchmark.run --dry-run  estimate calls, tokens and time of the test run
-.venv\Scripts\python -m benchmark.run        run or resume the benchmark on the test split (needs a clean git tree)
+.venv\Scripts\python -m benchmark.run        run or resume the benchmark on the newest test split (needs a clean git tree)
 .venv\Scripts\python -m benchmark.run --split dev  rehearse it on the dev split; writes to .cache
 ```
 
@@ -143,8 +148,12 @@ npm run build                            writes frontend/dist, which the API the
   (`app.decisions`; `-v` on the command line).
 - A glossary term with policy `ask` forces a question only if the query reads one of its `tables`, no valid quote
   resolves it and the readings do not cover it. Terms with policy `assume` never cause a question.
-- `AMBIGUITY_TYPES` and `Checks` in `analysis.py` are shared by B and C, so that B is a fair baseline: only the
-  deterministic checks and the result comparison are missing from it. Tune both on dev, never only C. All systems share `business_context()`.
+- The model must fill in every one of the `Checks`: lists that could stay empty were left empty. What it claims to be settled is
+  checked against the words of the question. Doubts from the schema (`certain`) cannot be dismissed by the LLM;
+  the LLM's own doubts are followed up only if nothing else is open.
+- A name that step 1 found only as a part of stored names is matched as a part (`match_parts_of_names`), without an LLM call.
+- `AMBIGUITY_TYPES`, `HOW_TO_CHECK` and `Checks` in `analysis.py` are shared by B and C, so that B is a fair baseline: only the
+  deterministic checks, the follow-up call and the result comparison are missing from it. Tune both on dev, never only C. All systems share `business_context()`.
 - The `app` role cannot read `shop`, and the read-only role cannot read `app`.
 
 ## Live app conventions
@@ -164,6 +173,10 @@ npm run build                            writes frontend/dist, which the API the
 
 - Questions were written by one subagent that never saw the glossary or engine design. A second one wrote
   independent SQL from question + intent + schema only, and all results agree with the gold SQL.
+- Dev has 54 questions: 15 from Phase 2 and 39 from the pool of 107 written for round 2. Subagents wrote that pool, its gold SQL
+  and the independent SQL (no disagreements, 8 questions rejected). A seeded random draw split it into `test2` and dev, so both are
+  equally hard.
+- Capital letters in results are ignored when scoring since round 2 (this changes no score of round 1).
 - Gold results hold only the columns the question asks for. Customers are identified by customer ID.
 - `ordered` is true only when the question explicitly asks for a ranking or sort, not merely for "top 5".
 - `glossary_covered` is true when one glossary term lists both meanings, even if its phrases do not match.

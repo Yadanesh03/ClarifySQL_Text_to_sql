@@ -100,4 +100,4 @@ def main(splits: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(1 if main(sys.argv[1:] or ["dev", "test"]) else 0)
+    sys.exit(1 if main(sys.argv[1:] or ["dev", "test", "test2"]) else 0)

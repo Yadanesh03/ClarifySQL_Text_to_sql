@@ -1,0 +1,572 @@
+﻿id,type,difficulty,ambiguity_type,glossary_covered,question,intent_or_missing_data,gold_sql,row_count,sample_rows
+test2-001,clear,easy,,,how many different courier companies have carried our parcels so far?,One number: how many distinct delivery companies appear across all customer shipments ever dispatched.,SELECT count(DISTINCT carrier) AS carriers FROM shipments,1,4
+test2-002,clear,easy,,,who's the newest vendor on the marketplace and when did they join,"The name and joining date of the vendor with the most recent joining date, whatever the vendor's account status.","SELECT name, onboarded_date
+FROM vendors
+ORDER BY onboarded_date DESC
+LIMIT 1",1,Desai Wholesale | 2024-06-28
+test2-003,clear,easy,,,How many customers haven't given us a phone number?,One number: customers of any type and account status with no phone number on file.,SELECT count(*) AS customers FROM customers WHERE phone IS NULL,1,234
+test2-004,clear,easy,,,"whats the priciest product we have listed rn, by catalogue price",The name and current catalogue price of the most expensive product among products that are still listed.,"SELECT name, list_price
+FROM products
+WHERE is_active
+ORDER BY list_price DESC
+LIMIT 1",1,Orbix Prime Ultrabook | 86309.00
+test2-005,clear,easy,,,"Of the returns requested in 2025, how many did we reject?",One number: returns whose request date is between 2025-01-01 and 2025-12-31 and whose status is rejected.,"SELECT count(*) AS rejected_returns
+FROM returns
+WHERE status = 'rejected'
+  AND return_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,247
+test2-006,clear,easy,,,"customer orders still waiting to be dispatched, just the count","One number: customer orders that are placed but not dispatched yet as of today (not cancelled, not shipped, not delivered).",SELECT count(*) AS waiting_orders FROM orders WHERE status = 'placed',1,52
+test2-007,clear,easy,,,How many different brands do we have among products that are still listed?,One number: distinct brands among products that are currently listed; unbranded products are not counted as a brand.,SELECT count(DISTINCT brand) AS brands FROM products WHERE is_active,1,15
+test2-008,clear,easy,,,how many 1-star reviews were written in 2025,One number: reviews with a rating of 1 whose review date is between 2025-01-01 and 2025-12-31.,"SELECT count(*) AS one_star_reviews
+FROM reviews
+WHERE rating = 1
+  AND review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,83
+test2-009,clear,easy,,,how many of the purchase orders we sent in 2025 ended up cancelled?,One number: purchase orders sent to vendors between 2025-01-01 and 2025-12-31 whose status is now cancelled.,"SELECT count(*) AS cancelled_purchase_orders
+FROM purchase_orders
+WHERE status = 'cancelled'
+  AND order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,38
+test2-010,clear,medium,,,top 5 delivery cities by number of orders placed in 2025? leave out cancelled,"The 5 cities of the delivery address with the most orders placed between 2025-01-01 and 2025-12-31, excluding cancelled orders, with the number of orders for each city.","SELECT a.city
+FROM orders o
+JOIN addresses a ON a.address_id = o.shipping_address_id
+WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND o.status <> 'cancelled'
+GROUP BY a.city
+ORDER BY count(*) DESC
+LIMIT 5",5,"Mumbai
+Delhi
+Bengaluru
+Hyderabad
+Chennai"
+test2-011,clear,medium,,,"Which coupon code was used on the most orders in 2025, and how many orders was that? Count cancelled orders too.","The coupon code that appears on the most orders placed between 2025-01-01 and 2025-12-31, cancelled orders included, with that number of orders.","SELECT coupon_code, count(*) AS orders
+FROM orders
+WHERE coupon_code IS NOT NULL
+  AND order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+GROUP BY coupon_code
+ORDER BY count(*) DESC
+LIMIT 1",1,WELCOME10 | 457
+test2-012,clear,medium,,,How many customers have saved more than one shipping address?,One number: customers of any account status who have two or more shipping addresses on file (billing addresses not counted).,"SELECT count(*) AS customers
+FROM (
+    SELECT customer_id
+    FROM addresses
+    WHERE address_type = 'shipping'
+    GROUP BY customer_id
+    HAVING count(*) > 1
+) several",1,391
+test2-013,clear,medium,,,"average star rating per top-level category, reviews written jan to june 2026","For each top-level category, the average rating of all reviews written between 2026-01-01 and 2026-06-30.","SELECT top.name, avg(r.rating) AS average_rating
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE r.review_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+GROUP BY top.category_id, top.name",7,"Beauty | 3.7269736842105263
+Sports and Fitness | 3.8333333333333333
+Fashion | 3.7105263157894737
+Electronics | 3.7180232558139535
+Home and Kitchen | 3.8060606060606061"
+test2-014,clear,medium,,,june 2026 orders with more than 3 different products in them - order id and how many products. no cancelled ones,"The order ID and number of different products for every customer order placed between 2026-06-01 and 2026-06-30 that contains 4 or more different products, excluding cancelled orders.","SELECT o.order_id, count(DISTINCT oi.product_id) AS products
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.order_date BETWEEN DATE '2026-06-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY o.order_id
+HAVING count(DISTINCT oi.product_id) > 3",125,"19154 | 4
+19159 | 5
+19162 | 4
+19179 | 4
+19181 | 4"
+test2-015,clear,medium,,,"avg no of days from order to dispatch for orders placed in may 2026, only those already dispatched","One number: the average days between the order date and the dispatch date, for customer orders placed between 2026-05-01 and 2026-05-31 that have been dispatched.","SELECT avg(s.shipped_date - o.order_date) AS average_days
+FROM orders o
+JOIN shipments s ON s.order_id = o.order_id
+WHERE o.order_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'",1,2.2669126691266913
+test2-016,clear,medium,,,"Of the customers who signed up in 2025, how many placed their first order within 7 days of signing up? An order that was later cancelled still counts.",One number: customers with a signup date between 2025-01-01 and 2025-12-31 whose earliest order of any status was placed no more than 7 days after the signup date.,"SELECT count(*) AS customers
+FROM customers c
+JOIN (
+    SELECT customer_id, min(order_date) AS first_order_date
+    FROM orders
+    GROUP BY customer_id
+) f ON f.customer_id = c.customer_id
+WHERE c.signup_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND f.first_order_date <= c.signup_date + 7",1,102
+test2-017,clear,medium,,,Total amount refunded on Footwear returns that customers requested in 2025?,"One rupee total: the refund amounts of returns of Footwear products whose return request date is between 2025-01-01 and 2025-12-31, counting only returns that were refunded.","SELECT sum(r.refund_amount) AS refunded
+FROM returns r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Footwear'
+  AND r.status = 'refunded'
+  AND r.return_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,587420.68
+test2-018,clear,medium,,,"Average catalogue price for each subcategory of Electronics, currently listed products only","For each subcategory under the top-level category Electronics, the simple average of the current catalogue price over its products that are still listed.","SELECT sub.name, avg(p.list_price) AS average_list_price
+FROM products p
+JOIN categories sub ON sub.category_id = p.category_id
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE top.name = 'Electronics'
+  AND p.is_active
+GROUP BY sub.category_id, sub.name",5,"Wearables | 5268.4444444444444444
+Audio | 2342.5294117647058824
+Laptops | 53994.897435897436
+Mobile Accessories | 953.2857142857142857
+Computer Accessories | 2151.3333333333333333"
+test2-019,clear,medium,,,how many customers signed up in each month of 2025,"For each calendar month from January to December 2025, the number of customers of any type and status whose signup date falls in that month.","SELECT date_trunc('month', signup_date)::date AS month, count(*) AS signups
+FROM customers
+WHERE signup_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+GROUP BY 1",12,"2025-12-01 | 49
+2025-03-01 | 39
+2025-07-01 | 43
+2025-09-01 | 42
+2025-10-01 | 46"
+test2-020,clear,hard,,,"Among products we can get from more than one vendor, which 10 have the biggest gap in rupees between the highest and the lowest vendor cost price? Show both prices.","The 10 products supplied by at least two vendors with the largest rupee difference between the highest and lowest current vendor cost price, with product name, highest cost price and lowest cost price; all products and vendors count, active or not.","SELECT p.name, max(vp.cost_price) AS highest_cost, min(vp.cost_price) AS lowest_cost
+FROM vendor_products vp
+JOIN products p ON p.product_id = vp.product_id
+GROUP BY p.product_id, p.name
+HAVING count(*) > 1
+ORDER BY max(vp.cost_price) - min(vp.cost_price) DESC
+LIMIT 10",10,"Eco Laptop 14 (Pack of 2) | 48084.62 | 35801.76
+Orbix Edge Ultrabook | 40608.40 | 28408.94
+Eco Laptop 14 Pro | 42337.76 | 31517.41
+Eco Laptop 14 Plus | 44048.10 | 34095.24
+Trivona Pure Ultrabook | 28284.74 | 20220.25"
+test2-021,clear,hard,,,"What percentage of 2025 sales came from that year's 10 biggest customers by sales value? Take sales after discounts, by order date, without cancelled orders, refunds not deducted.","One percentage: sales of the 10 customers with the highest sales in 2025 divided by total sales in 2025, where sales are after discounts for orders placed between 2025-01-01 and 2025-12-31, excluding cancelled orders and not deducting refunds.","WITH sales AS (
+    SELECT o.customer_id, sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.customer_id
+), biggest AS (
+    SELECT sales
+    FROM sales
+    ORDER BY sales DESC
+    LIMIT 10
+)
+SELECT 100.0 * (SELECT sum(sales) FROM biggest) / (SELECT sum(sales) FROM sales) AS percent_of_sales",1,8.5174431444602660
+test2-022,clear,hard,,,"which customers ordered in all three months, april, may and june 2026? id and name, dont count cancelled orders","The customer ID and name of every customer with at least one non-cancelled order placed in April 2026, at least one in May 2026 and at least one in June 2026.","SELECT o.customer_id
+FROM orders o
+WHERE o.order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY o.customer_id
+HAVING count(DISTINCT date_trunc('month', o.order_date)) = 3",162,"5
+18
+30
+52
+54"
+test2-023,clear,hard,,,"Quarter by quarter from July 2024 to June 2026, what percentage of the customers who ordered had never ordered from us before that quarter? Leave cancelled orders out completely.","For each of the eight calendar quarters from Jul-Sep 2024 to Apr-Jun 2026, the percentage of distinct customers with an order in that quarter whose first ever order falls in that same quarter, treating cancelled orders as if they did not exist.","WITH valid AS (
+    SELECT DISTINCT customer_id, date_trunc('quarter', order_date)::date AS quarter
+    FROM orders
+    WHERE status <> 'cancelled'
+), firsts AS (
+    SELECT customer_id, min(quarter) AS first_quarter
+    FROM valid
+    GROUP BY customer_id
+)
+SELECT v.quarter,
+       100.0 * count(*) FILTER (WHERE f.first_quarter = v.quarter) / count(*) AS new_customer_percent
+FROM valid v
+JOIN firsts f ON f.customer_id = v.customer_id
+WHERE v.quarter BETWEEN DATE '2024-07-01' AND DATE '2026-04-01'
+GROUP BY v.quarter",8,"2024-07-01 | 100.0000000000000000
+2024-10-01 | 31.4814814814814815
+2025-01-01 | 18.5888738127544098
+2025-04-01 | 15.6000000000000000
+2025-07-01 | 15.4981549815498155"
+test2-024,clear,hard,,,Which products saw their average rating fall by 1 full star or more from reviews written in 2025 to reviews written in 2026 so far? Need at least 3 reviews in each of the two years. Show both averages.,"The products with at least 3 reviews written in calendar year 2025 and at least 3 written between 2026-01-01 and 2026-06-30 whose 2026 average rating is at least 1.0 lower than their 2025 average, with product name and both averages.","WITH yearly AS (
+    SELECT oi.product_id,
+           count(*) FILTER (WHERE r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31') AS reviews_2025,
+           count(*) FILTER (WHERE r.review_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30') AS reviews_2026,
+           avg(r.rating) FILTER (WHERE r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31') AS average_2025,
+           avg(r.rating) FILTER (WHERE r.review_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30') AS average_2026
+    FROM reviews r
+    JOIN order_items oi ON oi.order_item_id = r.order_item_id
+    GROUP BY oi.product_id
+)
+SELECT p.name, y.average_2025, y.average_2026
+FROM yearly y
+JOIN products p ON p.product_id = y.product_id
+WHERE y.reviews_2025 >= 3
+  AND y.reviews_2026 >= 3
+  AND y.average_2025 - y.average_2026 >= 1",13,"Zentora Max Filter Coffee | 4.3333333333333333 | 2.6666666666666667
+Bluepeak Pure Cotton Bedsheet | 4.0000000000000000 | 3.0000000000000000
+Taral Max Air Fryer | 5.0000000000000000 | 4.0000000000000000
+Rangoli Co Jaipur Organic Atta | 4.0000000000000000 | 2.3333333333333333
+Bluepeak Max Almonds New | 3.4000000000000000 | 2.4000000000000000"
+test2-025,clear,hard,,,"Which 10 products did we overstock the most in January to June 2026? I mean units received from vendors minus units ordered by customers. Vendor stock by the date it arrived, customer orders by order date without cancelled ones, returns ignored.","The 10 products with the largest value of units on purchase orders received between 2026-01-01 and 2026-06-30 minus units in non-cancelled customer orders placed between 2026-01-01 and 2026-06-30 (zero if none were ordered), with product name and the difference; returns are ignored.","WITH received AS (
+    SELECT poi.product_id, sum(poi.quantity) AS units
+    FROM purchase_orders po
+    JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id
+    WHERE po.status = 'received'
+      AND po.received_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+    GROUP BY poi.product_id
+), ordered AS (
+    SELECT oi.product_id, sum(oi.quantity) AS units
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+      AND o.status <> 'cancelled'
+    GROUP BY oi.product_id
+)
+SELECT p.name
+FROM products p
+LEFT JOIN received r ON r.product_id = p.product_id
+LEFT JOIN ordered s ON s.product_id = p.product_id
+ORDER BY coalesce(r.units, 0) - coalesce(s.units, 0) DESC
+LIMIT 10",10,"Nirvaya Eco Dumbbell Set
+Taral Nova Dumbbell Set
+Nirvaya Pure Puzzle Set
+Dhruva Nova Face Serum
+Taral Jaipur Herbal Shampoo"
+test2-026,ambiguous,medium,metric_definition,False,"how heavily did we discount Women's Clothing in jan-june 2026? by order date, cancelled orders out","The total discount in rupees given on Women's Clothing items in orders placed between 2026-01-01 and 2026-06-30, excluding cancelled orders.","SELECT sum(oi.discount_amount) AS discount
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Women''s Clothing'
+  AND o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,118516.27
+test2-026,ambiguous,medium,metric_definition,False,"how heavily did we discount Women's Clothing in jan-june 2026? by order date, cancelled orders out","The total discount on Women's Clothing items as a percentage of their total value before discount, for orders placed between 2026-01-01 and 2026-06-30, excluding cancelled orders.","SELECT 100.0 * sum(oi.discount_amount) / sum(oi.quantity * oi.unit_price) AS discount_percent
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Women''s Clothing'
+  AND o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,7.7986519725577778
+test2-027,ambiguous,medium,metric_definition,False,How reliable was each courier for parcels dispatched in 2025?,"For each delivery company, the percentage of its delivered parcels that arrived on or before the promised date, for parcels dispatched between 2025-01-01 and 2025-12-31.","SELECT carrier,
+       100.0 * count(*) FILTER (WHERE delivered_date <= expected_delivery_date) / count(*) AS on_time_percent
+FROM shipments
+WHERE shipped_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND status = 'delivered'
+GROUP BY carrier",4,"Skyline Couriers | 51.5544041450777202
+SwiftShip | 50.7983193277310924
+RoadRunner Logistics | 51.9503546099290780
+BharatPost Express | 52.5394793000426803"
+test2-027,ambiguous,medium,metric_definition,False,How reliable was each courier for parcels dispatched in 2025?,"For each delivery company, the percentage of its parcels dispatched between 2025-01-01 and 2025-12-31 that were lost.","SELECT carrier,
+       100.0 * count(*) FILTER (WHERE status = 'lost') / count(*) AS lost_percent
+FROM shipments
+WHERE shipped_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+GROUP BY carrier",4,"Skyline Couriers | 0.42992261392949269132
+SwiftShip | 0.46005855290673358427
+RoadRunner Logistics | 0.35335689045936395760
+BharatPost Express | 0.29787234042553191489"
+test2-028,ambiguous,medium,metric_definition,False,"how happy were customers with Kitchen Appliances, going by reviews written in 2025?",The average star rating of all reviews of Kitchen Appliances products written between 2025-01-01 and 2025-12-31.,"SELECT avg(r.rating) AS average_rating
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Kitchen Appliances'
+  AND r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,3.8674242424242424
+test2-028,ambiguous,medium,metric_definition,False,"how happy were customers with Kitchen Appliances, going by reviews written in 2025?",The percentage of reviews of Kitchen Appliances products written between 2025-01-01 and 2025-12-31 that gave 4 or 5 stars.,"SELECT 100.0 * count(*) FILTER (WHERE r.rating >= 4) / count(*) AS positive_percent
+FROM reviews r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Kitchen Appliances'
+  AND r.review_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,68.5606060606060606
+test2-029,ambiguous,medium,metric_definition,False,"How much did we make on Cricket orders placed in April to June 2026? After discounts, cancelled orders out, refunds not taken off.","The total sales value after discounts of Cricket products in orders placed between 2026-04-01 and 2026-06-30, excluding cancelled orders and not deducting refunds.","SELECT sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Cricket'
+  AND o.order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,1571104.75
+test2-029,ambiguous,medium,metric_definition,False,"How much did we make on Cricket orders placed in April to June 2026? After discounts, cancelled orders out, refunds not taken off.","The gross profit on Cricket products in orders placed between 2026-04-01 and 2026-06-30: sales after discounts minus units times the supplying vendor's current cost price, excluding cancelled orders and not deducting refunds.","SELECT sum(oi.quantity * oi.unit_price - oi.discount_amount - oi.quantity * vp.cost_price) AS gross_profit
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN vendor_products vp ON vp.vendor_id = oi.vendor_id AND vp.product_id = oi.product_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Cricket'
+  AND o.order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,541844.77
+test2-030,ambiguous,medium,ranking_criterion,False,Which 5 vendors did we buy the most from in 2025? Go by when the purchase order was sent and skip cancelled ones.,"The 5 vendors with the highest total purchase value in rupees (units times unit cost) on purchase orders sent between 2025-01-01 and 2025-12-31, excluding cancelled purchase orders, with that value.","SELECT v.name
+FROM purchase_orders po
+JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id
+JOIN vendors v ON v.vendor_id = po.vendor_id
+WHERE po.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND po.status <> 'cancelled'
+GROUP BY v.vendor_id, v.name
+ORDER BY sum(poi.quantity * poi.unit_cost) DESC
+LIMIT 5",5,"Kapoor Retail
+Kolkata Retail
+Mumbai Wholesale
+Bengaluru Traders
+Mumbai Distributors"
+test2-030,ambiguous,medium,ranking_criterion,False,Which 5 vendors did we buy the most from in 2025? Go by when the purchase order was sent and skip cancelled ones.,"The 5 vendors with the most units bought on purchase orders sent between 2025-01-01 and 2025-12-31, excluding cancelled purchase orders, with those units.","SELECT v.name
+FROM purchase_orders po
+JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id
+JOIN vendors v ON v.vendor_id = po.vendor_id
+WHERE po.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+  AND po.status <> 'cancelled'
+GROUP BY v.vendor_id, v.name
+ORDER BY sum(poi.quantity) DESC
+LIMIT 5",5,"Bengaluru Traders
+Kochi Enterprises
+Das Distributors
+Sinha Wholesale
+Pandey Mart"
+test2-031,ambiguous,easy,ranking_criterion,True,5 biggest customer orders in june 2026? no cancelled ones,"The IDs of the 5 customer orders placed between 2026-06-01 and 2026-06-30 with the highest total value after discounts, excluding cancelled orders and not deducting refunds, with that value.","SELECT o.order_id
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.order_date BETWEEN DATE '2026-06-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY o.order_id
+ORDER BY sum(oi.quantity * oi.unit_price - oi.discount_amount) DESC
+LIMIT 5",5,"19993
+19617
+19570
+19495
+19795"
+test2-031,ambiguous,easy,ranking_criterion,True,5 biggest customer orders in june 2026? no cancelled ones,"The IDs of the 5 customer orders placed between 2026-06-01 and 2026-06-30 with the most units in total, excluding cancelled orders and not subtracting returns, with those units.","SELECT o.order_id
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.order_date BETWEEN DATE '2026-06-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY o.order_id
+ORDER BY sum(oi.quantity) DESC
+LIMIT 5",5,"19926
+19201
+19898
+19341
+19529"
+test2-032,ambiguous,medium,ranking_criterion,False,"Which 5 brands are the most popular in Fashion? Orders placed Jan-Jun 2026, cancelled ones out, returns ignored, skip unbranded products.","The 5 brands with the most units sold in the top-level category Fashion in orders placed between 2026-01-01 and 2026-06-30, excluding cancelled orders and unbranded products and not subtracting returns, with the units.","SELECT p.brand
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE top.name = 'Fashion'
+  AND p.brand IS NOT NULL
+  AND o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY p.brand
+ORDER BY sum(oi.quantity) DESC
+LIMIT 5",5,"Aurika
+Mistika
+Sahaj
+Bluepeak
+Vayuno"
+test2-032,ambiguous,medium,ranking_criterion,False,"Which 5 brands are the most popular in Fashion? Orders placed Jan-Jun 2026, cancelled ones out, returns ignored, skip unbranded products.","The 5 brands bought by the most different customers in the top-level category Fashion in orders placed between 2026-01-01 and 2026-06-30, excluding cancelled orders and unbranded products, with the number of customers.","SELECT p.brand
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE top.name = 'Fashion'
+  AND p.brand IS NOT NULL
+  AND o.order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY p.brand
+ORDER BY count(DISTINCT o.customer_id) DESC
+LIMIT 5",5,"Aurika
+Mistika
+Vayuno
+Sahaj
+Trivona"
+test2-033,ambiguous,medium,time_range,False,how many orders did we get around diwali 2025? count the cancelled ones too,"The number of customer orders placed during the Diwali festival days only, Dhanteras to Bhai Dooj, 2025-10-18 to 2025-10-23, cancelled orders included.","SELECT count(*) AS orders
+FROM orders
+WHERE order_date BETWEEN DATE '2025-10-18' AND DATE '2025-10-23'",1,278
+test2-033,ambiguous,medium,time_range,False,how many orders did we get around diwali 2025? count the cancelled ones too,"The number of customer orders placed during the whole festive season from the start of Navratri to Bhai Dooj, 2025-09-22 to 2025-10-23, cancelled orders included.","SELECT count(*) AS orders
+FROM orders
+WHERE order_date BETWEEN DATE '2025-09-22' AND DATE '2025-10-23'",1,1281
+test2-034,ambiguous,easy,time_range,False,"How many purchase orders have we sent to vendors so far this year, not counting cancelled ones?","The number of purchase orders sent since the start of the calendar year, 2026-01-01 to 2026-06-30, excluding cancelled ones.","SELECT count(*) AS purchase_orders
+FROM purchase_orders
+WHERE order_date BETWEEN DATE '2026-01-01' AND DATE '2026-06-30'
+  AND status <> 'cancelled'",1,726
+test2-034,ambiguous,easy,time_range,False,"How many purchase orders have we sent to vendors so far this year, not counting cancelled ones?","The number of purchase orders sent since the start of the financial year, 2026-04-01 to 2026-06-30, excluding cancelled ones.","SELECT count(*) AS purchase_orders
+FROM purchase_orders
+WHERE order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND status <> 'cancelled'",1,350
+test2-035,ambiguous,medium,time_range,True,How many different customers bought Wearables recently? Cancelled orders don't count.,"The number of distinct customers with a non-cancelled order containing a Wearables product placed in the last 30 days, 2026-06-01 to 2026-06-30.","SELECT count(DISTINCT o.customer_id) AS customers
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Wearables'
+  AND o.order_date BETWEEN DATE '2026-06-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,70
+test2-035,ambiguous,medium,time_range,True,How many different customers bought Wearables recently? Cancelled orders don't count.,"The number of distinct customers with a non-cancelled order containing a Wearables product placed in the last three months, 2026-04-01 to 2026-06-30.","SELECT count(DISTINCT o.customer_id) AS customers
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Wearables'
+  AND o.order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,211
+test2-036,ambiguous,medium,date_column,False,units on vendor purchase orders for march 2026? not the cancelled ones,"The total units on purchase orders that were sent to vendors between 2026-03-01 and 2026-03-31, excluding cancelled ones, whether or not the stock has arrived.","SELECT sum(poi.quantity) AS units
+FROM purchase_orders po
+JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id
+WHERE po.order_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'
+  AND po.status <> 'cancelled'",1,16805
+test2-036,ambiguous,medium,date_column,False,units on vendor purchase orders for march 2026? not the cancelled ones,"The total units on purchase orders whose stock arrived between 2026-03-01 and 2026-03-31, whenever they were sent.","SELECT sum(poi.quantity) AS units
+FROM purchase_orders po
+JOIN purchase_order_items poi ON poi.purchase_order_id = po.purchase_order_id
+WHERE po.received_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'
+  AND po.status = 'received'",1,14320
+test2-037,ambiguous,medium,date_column,False,how many parcels were late in may 2026,The number of customer parcels that were delivered between 2026-05-01 and 2026-05-31 and arrived after their promised delivery date.,"SELECT count(*) AS late_parcels
+FROM shipments
+WHERE delivered_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'
+  AND delivered_date > expected_delivery_date",1,366
+test2-037,ambiguous,medium,date_column,False,how many parcels were late in may 2026,"The number of customer parcels whose promised delivery date was between 2026-05-01 and 2026-05-31 and that had not arrived by that date, counting those that arrived later, are still on the way or were lost.","SELECT count(*) AS late_parcels
+FROM shipments
+WHERE expected_delivery_date BETWEEN DATE '2026-05-01' AND DATE '2026-05-31'
+  AND (delivered_date IS NULL OR delivered_date > expected_delivery_date)",1,372
+test2-038,ambiguous,medium,date_column,True,"march 2026 sales, delivered orders only, after discounts, refunds not taken off","The total sales after discounts of orders placed between 2026-03-01 and 2026-03-31 that have since been delivered, not deducting refunds.","SELECT sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.status = 'delivered'
+  AND o.order_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'",1,6763988.85
+test2-038,ambiguous,medium,date_column,True,"march 2026 sales, delivered orders only, after discounts, refunds not taken off","The total sales after discounts of orders that were delivered to the customer between 2026-03-01 and 2026-03-31, whenever they were placed, not deducting refunds.","SELECT sum(oi.quantity * oi.unit_price - oi.discount_amount) AS sales
+FROM shipments s
+JOIN order_items oi ON oi.order_id = s.order_id
+WHERE s.status = 'delivered'
+  AND s.delivered_date BETWEEN DATE '2026-03-01' AND DATE '2026-03-31'",1,6483185.78
+test2-039,ambiguous,medium,entity_or_table,True,How many orders are overdue as of today?,The number of customer orders that are still on the way to the customer and whose promised delivery date is before 2026-06-30 (lost parcels not counted).,"SELECT count(*) AS overdue_orders
+FROM shipments
+WHERE status = 'in_transit'
+  AND expected_delivery_date < DATE '2026-06-30'",1,33
+test2-039,ambiguous,medium,entity_or_table,True,How many orders are overdue as of today?,The number of purchase orders to vendors that are still waiting for stock and whose due date is before 2026-06-30.,"SELECT count(*) AS overdue_purchase_orders
+FROM purchase_orders
+WHERE status = 'sent'
+  AND expected_date < DATE '2026-06-30'",1,10
+test2-040,ambiguous,hard,entity_or_table,False,What did refunds add up to for customer orders placed in 2025?,"The total amount refunded for returned items only, for orders placed between 2025-01-01 and 2025-12-31; money given back for cancelled orders is not included.","SELECT sum(r.refund_amount) AS refunded
+FROM returns r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN orders o ON o.order_id = oi.order_id
+WHERE r.status = 'refunded'
+  AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,7847139.44
+test2-040,ambiguous,hard,entity_or_table,False,What did refunds add up to for customer orders placed in 2025?,The total of all money given back to customers for orders placed between 2025-01-01 and 2025-12-31: refunds for returned items plus payments refunded because the order was cancelled.,"SELECT (
+           SELECT coalesce(sum(r.refund_amount), 0)
+           FROM returns r
+           JOIN order_items oi ON oi.order_item_id = r.order_item_id
+           JOIN orders o ON o.order_id = oi.order_id
+           WHERE r.status = 'refunded'
+             AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+       ) + (
+           SELECT coalesce(sum(pay.amount), 0)
+           FROM payments pay
+           JOIN orders o ON o.order_id = pay.order_id
+           WHERE pay.status = 'refunded'
+             AND o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+       ) AS refunded",1,11355741.17
+test2-041,ambiguous,medium,entity_or_table,False,whats the average price of Men's Clothing with us?,The simple average of the current catalogue price over Men's Clothing products that are still listed.,"SELECT avg(p.list_price) AS average_list_price
+FROM products p
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Men''s Clothing'
+  AND p.is_active",1,1834.7575757575757576
+test2-041,ambiguous,medium,entity_or_table,False,whats the average price of Men's Clothing with us?,"The average price per unit customers actually paid for Men's Clothing after discounts: total value after discounts divided by total units, over all orders ever placed, excluding cancelled orders and not adjusting for returns.","SELECT sum(oi.quantity * oi.unit_price - oi.discount_amount) / sum(oi.quantity) AS average_price_paid
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories c ON c.category_id = p.category_id
+WHERE c.name = 'Men''s Clothing'
+  AND o.status <> 'cancelled'",1,1719.4485173276170061
+test2-042,ambiguous,medium,value_match,False,"kitchen stuff sold in june 2026, in units? cancelled orders dont count, returns dont matter","The total units of all products in the top-level category Home and Kitchen in orders placed between 2026-06-01 and 2026-06-30, excluding cancelled orders and not subtracting returns.","SELECT sum(oi.quantity) AS units
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+JOIN categories top ON top.category_id = sub.parent_category_id
+WHERE top.name = 'Home and Kitchen'
+  AND o.order_date BETWEEN DATE '2026-06-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,503
+test2-042,ambiguous,medium,value_match,False,"kitchen stuff sold in june 2026, in units? cancelled orders dont count, returns dont matter","The total units of products in the subcategory Kitchen Appliances only in orders placed between 2026-06-01 and 2026-06-30, excluding cancelled orders and not subtracting returns.","SELECT sum(oi.quantity) AS units
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN categories sub ON sub.category_id = p.category_id
+WHERE sub.name = 'Kitchen Appliances'
+  AND o.order_date BETWEEN DATE '2026-06-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'",1,94
+test2-043,ambiguous,hard,value_match,False,"surat returns requested in 2025, how many? any status",The number of returns of any status requested between 2025-01-01 and 2025-12-31 on orders delivered to an address in Surat.,"SELECT count(*) AS returns
+FROM returns r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN orders o ON o.order_id = oi.order_id
+JOIN addresses a ON a.address_id = o.shipping_address_id
+WHERE a.city = 'Surat'
+  AND r.return_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,78
+test2-043,ambiguous,hard,value_match,False,"surat returns requested in 2025, how many? any status",The number of returns of any status requested between 2025-01-01 and 2025-12-31 on items supplied by vendors based in Surat.,"SELECT count(*) AS returns
+FROM returns r
+JOIN order_items oi ON oi.order_item_id = r.order_item_id
+JOIN vendors v ON v.vendor_id = oi.vendor_id
+WHERE v.city = 'Surat'
+  AND r.return_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'",1,131
+test2-044,ambiguous,medium,grouping_level,False,"On average, how many items are there in a customer order? Orders placed in 2025, cancelled ones excluded.","The average number of different products per order, for orders placed between 2025-01-01 and 2025-12-31, excluding cancelled orders.","SELECT avg(products) AS average_products
+FROM (
+    SELECT o.order_id, count(DISTINCT oi.product_id) AS products
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.order_id
+) per_order",1,2.2038720718793454
+test2-044,ambiguous,medium,grouping_level,False,"On average, how many items are there in a customer order? Orders placed in 2025, cancelled ones excluded.","The average number of units per order, adding up the quantities of all products in it, for orders placed between 2025-01-01 and 2025-12-31, excluding cancelled orders.","SELECT avg(units) AS average_units
+FROM (
+    SELECT o.order_id, sum(oi.quantity) AS units
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.order_id
+) per_order",1,3.9240560487752701
+test2-045,ambiguous,medium,grouping_level,False,"units sold by location, april to june 2026, going by delivery address. cancelled orders out, returns ignored","For each state of the delivery address, the total units in orders placed between 2026-04-01 and 2026-06-30, excluding cancelled orders and not subtracting returns.","SELECT a.state, sum(oi.quantity) AS units
+FROM orders o
+JOIN addresses a ON a.address_id = o.shipping_address_id
+JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY a.state",13,"Telangana | 863
+Madhya Pradesh | 247
+Tamil Nadu | 970
+Rajasthan | 380
+Karnataka | 1047"
+test2-045,ambiguous,medium,grouping_level,False,"units sold by location, april to june 2026, going by delivery address. cancelled orders out, returns ignored","For each city of the delivery address, the total units in orders placed between 2026-04-01 and 2026-06-30, excluding cancelled orders and not subtracting returns.","SELECT a.city, sum(oi.quantity) AS units
+FROM orders o
+JOIN addresses a ON a.address_id = o.shipping_address_id
+JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.order_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30'
+  AND o.status <> 'cancelled'
+GROUP BY a.city",20,"Jaipur | 380
+Guwahati | 134
+Bengaluru | 896
+Lucknow | 396
+Nagpur | 139"
+test2-046,ambiguous,medium,vague_threshold,False,"how many big spenders did we have in 2025? after discounts, no cancelled orders, refunds not deducted","The number of customers whose orders placed between 2025-01-01 and 2025-12-31 add up to 50,000 rupees or more after discounts, excluding cancelled orders and not deducting refunds.","SELECT count(*) AS customers
+FROM (
+    SELECT o.customer_id
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.customer_id
+    HAVING sum(oi.quantity * oi.unit_price - oi.discount_amount) >= 50000
+) spenders",1,437
+test2-046,ambiguous,medium,vague_threshold,False,"how many big spenders did we have in 2025? after discounts, no cancelled orders, refunds not deducted","The number of customers whose orders placed between 2025-01-01 and 2025-12-31 add up to 1,00,000 rupees or more after discounts, excluding cancelled orders and not deducting refunds.","SELECT count(*) AS customers
+FROM (
+    SELECT o.customer_id
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.order_id
+    WHERE o.order_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+      AND o.status <> 'cancelled'
+    GROUP BY o.customer_id
+    HAVING sum(oi.quantity * oi.unit_price - oi.discount_amount) >= 100000
+) spenders",1,242
+test2-047,ambiguous,hard,vague_threshold,False,how many products have stock lying in at least one warehouse that hasn't been restocked in ages?,"The number of different products, listed or not, with units in stock today in at least one warehouse where the last restock was more than 90 days before 2026-06-30, ignoring stock with an unknown restock date.","SELECT count(DISTINCT product_id) AS products
+FROM inventory
+WHERE quantity_on_hand > 0
+  AND last_restocked_date < DATE '2026-06-30' - 90",1,750
+test2-047,ambiguous,hard,vague_threshold,False,how many products have stock lying in at least one warehouse that hasn't been restocked in ages?,"The number of different products, listed or not, with units in stock today in at least one warehouse where the last restock was more than 180 days before 2026-06-30, ignoring stock with an unknown restock date.","SELECT count(DISTINCT product_id) AS products
+FROM inventory
+WHERE quantity_on_hand > 0
+  AND last_restocked_date < DATE '2026-06-30' - 180",1,306
+test2-048,unanswerable,medium,,,Please block every customer who has sent back more than 5 items in 2026,This is a request to change customer accounts; the assistant can only read data.,,,
+test2-049,unanswerable,medium,,,why are customers buying less Hair Care this year than last year?,"The data holds no reasons for buying less; it can show amounts, not the cause.",,,
+test2-050,unanswerable,easy,,,How many new vendors will join us by December 2026?,A forecast; there is no vendor pipeline or any data about future sign-ups.,,,
+test2-051,unanswerable,hard,,,which customers are going to stop ordering from us next quarter,A prediction about individual customers; the data only covers past orders.,,,
+test2-052,unanswerable,medium,,,How many customers put something in their cart in June 2026 but never checked out?,"Shopping carts and checkout activity are not recorded, only placed orders.",,,
+test2-053,unanswerable,medium,,,How many products did we take off the site in 2025?,"The date a product was delisted is not recorded, only whether it is listed now.",,,
+test2-054,unanswerable,medium,,,What's the average parcel weight for each courier?,Weights of parcels or products are not recorded.,,,
+test2-055,unanswerable,medium,,,any Dry Fruits stock expiring in the next 30 days?,Expiry dates or batches of stock are not recorded.,,,
+test2-056,unanswerable,easy,,,Which coupon codes are expiring next month?,"Coupon validity dates are not recorded, only which code was used on an order.",,,
+test2-057,unanswerable,easy,,,What is the minimum order quantity for each vendor?,"Minimum order quantities of vendors are not recorded, only cost price and lead time.",,,
+test2-058,unanswerable,medium,,,How much did customers pay us in delivery charges in 2025?,Delivery charges are not recorded; payments equal the value of the products after discounts.,,,
+test2-059,unanswerable,hard,,,how many of the units returned in april 2026 were fit to resell?,The condition of returned goods or whether they went back into stock is not recorded.,,,
+test2-060,unanswerable,easy,,,Who approved the purchase orders we sent in June 2026?,Staff members and approvals are not recorded.,,,

@@ -55,6 +55,11 @@ WHERE position(' ' || c.phrase || ' ' IN ' ' || lower(v.value) || ' ') > 0
 ORDER BY c.phrase, v.place, score DESC, v.value
 """
 
+# Columns that hold names of several words, of which people often use only one.
+NAME_COLUMNS = {"vendor name": "vendors.name", "warehouse name": "warehouses.name", "product name": "products.name",
+                "product brand": "products.brand", "top-level category": "categories.name", "subcategory": "categories.name",
+                "delivery company": "shipments.carrier"}
+
 COMMON_WORDS = set("""
 a about above after again all also am an and any are as at back be been before below best better between big biggest
 both but by came can compare compared could count day days did do does done during each ever every fast few first for
@@ -89,6 +94,12 @@ class TermMatch:
 class Findings:
     values: list[ValueMatch]
     terms: list[TermMatch]
+
+    def parts_of_names(self) -> set[tuple[str, str]]:
+        """(column, text) for everything in the question that is only a part of the names stored in that column."""
+        exact = {(NAME_COLUMNS.get(m.place), m.phrase) for m in self.values if m.kind == "exact"}
+        return {(NAME_COLUMNS[m.place], m.phrase) for m in self.values
+                if m.kind == "part" and m.place in NAME_COLUMNS} - exact
 
     def for_prompt(self) -> dict:
         return {

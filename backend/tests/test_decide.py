@@ -92,6 +92,13 @@ def test_glossary_labels_and_missing_meanings_become_options():
                                             "After discounts and refunds"]
 
 
+def test_a_choice_of_the_llm_under_a_glossary_name_keeps_its_own_labels():
+    a = build(reading("SELECT 1", choice("active", "account_status", "Inactive customers")),
+              reading("SELECT 2", choice("active", "vendors", "Inactive vendors")), points=[point("active", kind="entity")])
+    asked = verdict(a, [result(["n"], (1,)), result(["n"], (2,))]).clarification
+    assert [o.label for o in asked.options] == ["Inactive customers", "Inactive vendors"]
+
+
 def test_the_choice_that_separates_best_is_asked_first():
     readings = [reading(f"SELECT {i}", choice("city", c), choice("period", p))
                 for i, (c, p) in enumerate([("a", "x"), ("a", "y"), ("b", "x"), ("b", "y")])]
